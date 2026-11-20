@@ -2,7 +2,7 @@ spring:
   application:
     name: cbs-syariah
   datasource:
-    url: ${CBS_DB_URL:jdbc:postgresql://localhost:5432/cbs}
+    url: ${CBS_DB_URL:jdbc:postgresql://localhost:15432/cbs}
     username: ${CBS_DB_USER:cbs}
     password: ${CBS_DB_PASSWORD:cbs}
   jooq:
@@ -12,6 +12,7 @@ spring:
       resourceserver:
         jwt:
           issuer-uri: ${CBS_OIDC_ISSUER:http://localhost:8180/realms/cbs}
+          audiences: ${CBS_OIDC_AUDIENCE:cbs-api}
 
 management:
   endpoints:

@@ -12,7 +12,7 @@ A core banking system for a single Indonesian **BPRS** (sharia rural bank), buil
 ## Commands
 
 ```bash
-docker compose -f infra/docker-compose.yml up -d   # Postgres :5432, Keycloak :8180 (realm "cbs", dev users teller1/spv1)
+docker compose -f infra/docker-compose.yml up -d   # Postgres :15432, Keycloak :8180 (realm "cbs", dev users teller1/spv1)
 ./gradlew build                                    # compile + all backend tests (needs JDK 21 and Docker for Testcontainers)
 ./gradlew :backend:test --tests 'id.cbs.syariah.shared.MoneyTests'   # one test class
 ./gradlew :backend:bootRun
@@ -26,13 +26,15 @@ Java 21, Spring Boot 4.1, Gradle (Kotlin DSL), Spring Modulith, PostgreSQL, Flyw
 ```
 backend/   one Spring Boot app; one package per module: ledger, customer, deposit,
            financing, profitsharing, teller, fee, shariagovernance, eod,
-           reporting, migration, audit
+           reporting, migration, audit, security
 frontend/  React + TS back office (teller and back-office staff only)
 infra/     docker-compose (Postgres, Keycloak), images, deployment
 docs/adr/  decisions
 ```
 
 Modules call each other only through a module's public API or application events, and each module owns its own tables. `ModularityTests` enforces this. `shared` is the only module every other module may depend on, and it holds value types only.
+
+Staff log in to Keycloak from the back office (authorization code + PKCE); the backend is a resource server that requires the `cbs-api` audience and a `branch` claim. The `security` module maps the token to a `StaffUser` (username, branch, `StaffRole`s), read via `CurrentStaff`; use it for branch scoping and the audit log, not the raw JWT. Realm changes in `infra/keycloak/cbs-realm.json` apply only on a fresh import: `docker compose -f infra/docker-compose.yml up -d --force-recreate keycloak`.
 
 Spring Batch is added together with the `eod` module, as `spring-boot-starter-batch-jdbc`, with its schema managed by Flyway rather than auto-initialised.
 
