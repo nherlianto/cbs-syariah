@@ -1,0 +1,549 @@
+package id.cbs.syariah.staff;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.endsWith;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import id.cbs.syariah.audit.AuditableAction;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimNames;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+/**
+ * Issue #2 end to end: real Postgres, real Flyway migrations, real security filter chain with
+ * signed bearer tokens. Test data is synthetic. Branch 001 is seeded by migration; this class adds
+ * branch 002 and moves the business date to a past date, and restores both afterwards.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers
+@RecordApplicationEvents
+@Import(StaffApiIntegrationTests.Tokens.class)
+class StaffApiIntegrationTests {
+
+    @Container
+    @ServiceConnection
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+
+    static final StaffTokens TOKENS = new StaffTokens();
+    /** The HQ actor sits at branch 002; members are created at 001, so the audit must use the actor's. */
+    static final String HQ = TOKENS.bearer("hq.uji", "002", "hq");
+    static final String TELLER = TOKENS.bearer("teller.uji", "001", "teller");
+    /** Not the wall-clock date, so code reading LocalDate.now() for the audit fails. */
+    static final LocalDate BUSINESS_DATE = LocalDate.of(2020, 1, 2);
+
+    @TestConfiguration
+    static class Tokens {
+        /** Replaces Boot's issuer-uri decoder: issuer, expiry, audience, and the staff validator bean. */
+        @Bean
+        JwtDecoder jwtDecoder(List<OAuth2TokenValidator<Jwt>> staffValidators) {
+            var decoder = TOKENS.decoder();
+            var validators = new ArrayList<OAuth2TokenValidator<Jwt>>(staffValidators);
+            validators.add(JwtValidators.createDefaultWithIssuer(StaffTokens.ISSUER));
+            validators.add(new JwtClaimValidator<List<String>>(JwtClaimNames.AUD,
+                    aud -> aud != null && aud.contains("cbs-api")));
+            decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(validators));
+            return decoder;
+        }
+    }
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    DSLContext dsl;
+
+    @Autowired
+    ApplicationEvents events;
+
+    LocalDate originalBusinessDate;
+
+    @BeforeEach
+    void setUp() {
+        dsl.deleteFrom(DSL.table("staff_member")).execute();
+        dsl.execute("insert into branch (code, name) values ('002', 'Cabang Uji') on conflict do nothing");
+        originalBusinessDate = businessDate();
+        dsl.execute("update business_date set business_date = ?", BUSINESS_DATE);
+    }
+
+    @AfterEach
+    void restore() {
+        dsl.execute("update business_date set business_date = ?", originalBusinessDate);
+        dsl.deleteFrom(DSL.table("staff_member")).execute();
+        dsl.execute("delete from branch where code = '002'");
+    }
+
+    LocalDate businessDate() {
+        return dsl.select(DSL.field("business_date", LocalDate.class))
+                .from(DSL.table("business_date")).fetchSingle().value1();
+    }
+
+    int staffCount() {
+        return dsl.fetchCount(DSL.table("staff_member"));
+    }
+
+    static String body(String username, String fullName, String email, String branchCode) {
+        return """
+                {"username": %s, "fullName": %s, "email": %s, "branchCode": %s}"""
+                .formatted(json(username), json(fullName), json(email), json(branchCode));
+    }
+
+    static String changes(String fullName, String email, String branchCode) {
+        return """
+                {"fullName": %s, "email": %s, "branchCode": %s}"""
+                .formatted(json(fullName), json(email), json(branchCode));
+    }
+
+    static String json(String value) {
+        return value == null ? "null" : "\"" + value + "\"";
+    }
+
+    ResultActions postAs(String token, String json) throws Exception {
+        return mvc.perform(post("/api/users").header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    ResultActions putAs(String token, Object id, String json) throws Exception {
+        return mvc.perform(put("/api/users/{id}", id).header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    long create(String username, String email) throws Exception {
+        var result = postAs(HQ, body(username, "Staf Uji", email, "001")).andExpect(status().isCreated()).andReturn();
+        return ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
+    }
+
+    // AC1
+
+    @Test
+    void createReturns201WithIdAndTheUserIsActive() throws Exception {
+        var result = postAs(HQ, body("staf.uji01", "Staf Uji Satu", "uji01@contoh.test", "001"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").isNumber())
+                .andReturn();
+        long id = ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
+        assertThat(result.getResponse().getHeader("Location")).endsWith("/api/users/" + id);
+
+        mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.username").value("staf.uji01"))
+                .andExpect(jsonPath("$.fullName").value("Staf Uji Satu"))
+                .andExpect(jsonPath("$.email").value("uji01@contoh.test"))
+                .andExpect(jsonPath("$.branchCode").value("001"))
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+    }
+
+    @Test
+    void statusCannotBeChosenOnCreate() throws Exception {
+        var result = postAs(HQ, """
+                        {"username": "staf.uji01", "fullName": "Staf Uji", "email": "uji01@contoh.test",
+                         "branchCode": "001", "status": "INACTIVE"}""")
+                .andExpect(status().isCreated())
+                .andReturn();
+        long id = ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
+
+        mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+    }
+
+    // AC2
+
+    @Test
+    void duplicateUsernameIs409() throws Exception {
+        create("staf.uji01", "uji01@contoh.test");
+
+        postAs(HQ, body("staf.uji01", "Staf Uji", "lain@contoh.test", "001"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errors.username").exists());
+        assertThat(staffCount()).isEqualTo(1);
+    }
+
+    @Test
+    void duplicateEmailIs409EvenInDifferentCase() throws Exception {
+        create("staf.uji01", "uji01@contoh.test");
+
+        postAs(HQ, body("staf.uji02", "Staf Uji", "UJI01@Contoh.Test", "001"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errors.email").exists());
+        assertThat(staffCount()).isEqualTo(1);
+    }
+
+    @Test
+    void updatingToAnotherUsersEmailIs409() throws Exception {
+        create("staf.uji01", "uji01@contoh.test");
+        long second = create("staf.uji02", "uji02@contoh.test");
+
+        putAs(HQ, second, changes("Staf Uji", "uji01@contoh.test", "001"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errors.email").exists());
+    }
+
+    /**
+     * Guards the race between the service's pre-check and the insert: the database rejects the
+     * duplicate with the constraint names {@link StaffErrorHandler#duplicateField} maps to fields.
+     */
+    @Test
+    void theDatabaseRejectsDuplicateUsernamesWithTheNamedConstraint() {
+        insertRow("staf.uji01", "uji01@contoh.test");
+
+        assertThatThrownBy(() -> insertRow("staf.uji01", "lain@contoh.test"))
+                .isInstanceOf(DuplicateKeyException.class)
+                .satisfies(e -> assertThat(StaffErrorHandler.duplicateField(e)).contains("username"));
+    }
+
+    @Test
+    void theDatabaseRejectsDuplicateEmailsIgnoringCaseWithTheNamedConstraint() {
+        insertRow("staf.uji01", "uji01@contoh.test");
+
+        assertThatThrownBy(() -> insertRow("staf.uji02", "UJI01@contoh.test"))
+                .isInstanceOf(DuplicateKeyException.class)
+                .satisfies(e -> assertThat(StaffErrorHandler.duplicateField(e)).contains("email"));
+    }
+
+    void insertRow(String username, String email) {
+        dsl.execute("insert into staff_member (username, full_name, email, branch_code, status, created_at, updated_at)"
+                + " values (?, 'Staf Uji', ?, '001', 'ACTIVE', now(), now())", username, email);
+    }
+
+    // AC3
+
+    @Test
+    void invalidEmailIs400WithFieldError() throws Exception {
+        postAs(HQ, body("staf.uji01", "Staf Uji", "bukan-email", "001"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.email").exists());
+        assertThat(staffCount()).isZero();
+    }
+
+    @Test
+    void unknownBranchIs400WithFieldError() throws Exception {
+        postAs(HQ, body("staf.uji01", "Staf Uji", "uji01@contoh.test", "999"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.branchCode").exists());
+        assertThat(staffCount()).isZero();
+    }
+
+    @Test
+    void missingFieldsAre400WithFieldErrors() throws Exception {
+        postAs(HQ, body(null, " ", "uji01@contoh.test", null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.username").exists())
+                .andExpect(jsonPath("$.errors.fullName").exists())
+                .andExpect(jsonPath("$.errors.branchCode").exists());
+        assertThat(staffCount()).isZero();
+    }
+
+    @Test
+    void usernamesNotInKeycloakFormAre400() throws Exception {
+        postAs(HQ, body("Staf.Uji01", "Staf Uji", "uji01@contoh.test", "001"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.username").exists());
+        postAs(HQ, body("staf.uji01 ", "Staf Uji", "uji01@contoh.test", "001"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.username").exists());
+        assertThat(staffCount()).isZero();
+    }
+
+    @Test
+    void valuesAtTheColumnLimitsAreStoredAndOneOverIs400() throws Exception {
+        String user64 = "u".repeat(64);
+        String name200 = "n".repeat(200);
+        String domain248 = "a".repeat(63) + "." + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(56);
+        String email254 = "uji01@" + domain248;
+
+        postAs(HQ, body(user64 + "u", "Staf Uji", "uji01@contoh.test", "001"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.username").exists());
+        postAs(HQ, body(user64, name200 + "n", "uji01@contoh.test", "001"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.fullName").exists());
+        postAs(HQ, body(user64, name200, "uji012@" + domain248, "001"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.email").exists());
+        postAs(HQ, body(user64, name200, email254, "1".repeat(11)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.branchCode").exists());
+        assertThat(staffCount()).isZero();
+
+        postAs(HQ, body(user64, name200, email254, "001")).andExpect(status().isCreated());
+    }
+
+    @Test
+    void invalidEmailOrUnknownBranchOnUpdateIs400() throws Exception {
+        long id = create("staf.uji01", "uji01@contoh.test");
+
+        putAs(HQ, id, changes("Staf Uji", "bukan-email", "001"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.email").exists());
+        putAs(HQ, id, changes("Staf Uji", "uji01@contoh.test", "999"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.branchCode").exists());
+
+        mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
+                .andExpect(jsonPath("$.email").value("uji01@contoh.test"))
+                .andExpect(jsonPath("$.branchCode").value("001"));
+    }
+
+    // AC4
+
+    @Test
+    void listPagesInIdOrder() throws Exception {
+        for (int i = 1; i <= 5; i++) {
+            create("staf.uji0" + i, "uji0" + i + "@contoh.test");
+        }
+
+        mvc.perform(get("/api/users").param("page", "1").param("size", "2").header("Authorization", HQ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].username").value(contains("staf.uji03", "staf.uji04")))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(2))
+                .andExpect(jsonPath("$.totalElements").value(5));
+
+        mvc.perform(get("/api/users").param("page", "10").param("size", "2").header("Authorization", HQ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").value(empty()))
+                .andExpect(jsonPath("$.totalElements").value(5));
+    }
+
+    @Test
+    void listFiltersByStatus() throws Exception {
+        create("staf.uji01", "uji01@contoh.test");
+        long inactive = create("staf.uji02", "uji02@contoh.test");
+        create("staf.uji03", "uji03@contoh.test");
+        dsl.update(DSL.table("staff_member"))
+                .set(DSL.field("status"), "INACTIVE")
+                .where(DSL.field("id").eq(inactive))
+                .execute();
+
+        mvc.perform(get("/api/users").param("status", "INACTIVE").header("Authorization", HQ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].username").value(contains("staf.uji02")))
+                .andExpect(jsonPath("$.totalElements").value(1));
+
+        mvc.perform(get("/api/users").param("status", "ACTIVE").header("Authorization", HQ))
+                .andExpect(jsonPath("$.content[*].username").value(contains("staf.uji01", "staf.uji03")))
+                .andExpect(jsonPath("$.totalElements").value(2));
+    }
+
+    @Test
+    void listDefaultsToFirstPageOfTwenty() throws Exception {
+        create("staf.uji01", "uji01@contoh.test");
+
+        mvc.perform(get("/api/users").header("Authorization", HQ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(1));
+    }
+
+    @Test
+    void pagingBoundariesAreAccepted() throws Exception {
+        create("staf.uji01", "uji01@contoh.test");
+        create("staf.uji02", "uji02@contoh.test");
+
+        mvc.perform(get("/api/users").param("page", "0").param("size", "1").header("Authorization", HQ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].username").value(contains("staf.uji01")));
+        mvc.perform(get("/api/users").param("size", "100").header("Authorization", HQ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2));
+    }
+
+    @Test
+    void invalidPagingOrStatusIs400ProblemDetail() throws Exception {
+        for (var params : List.of(List.of("size", "0"), List.of("size", "101"), List.of("page", "-1"),
+                List.of("status", "DELETED"), List.of("size", "abc"))) {
+            mvc.perform(get("/api/users").param(params.get(0), params.get(1)).header("Authorization", HQ))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(header().string("Content-Type", containsString("application/problem+json")))
+                    .andExpect(jsonPath("$.status").value(400));
+        }
+    }
+
+    // AC5
+
+    @Test
+    void unknownIdIs404() throws Exception {
+        mvc.perform(get("/api/users/{id}", 999_999).header("Authorization", HQ))
+                .andExpect(status().isNotFound());
+        putAs(HQ, 999_999, changes("Staf Uji", "uji01@contoh.test", "001"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void nonNumericIdIs400() throws Exception {
+        mvc.perform(get("/api/users/{id}", "abc").header("Authorization", HQ))
+                .andExpect(status().isBadRequest());
+    }
+
+    // AC6
+
+    @Test
+    void putUpdatesNameEmailAndBranchOnly() throws Exception {
+        long id = create("staf.uji01", "uji01@contoh.test");
+        var longAgo = OffsetDateTime.parse("2020-01-01T00:00:00Z");
+        dsl.execute("update staff_member set created_at = ?, updated_at = ? where id = ?", longAgo, longAgo, id);
+
+        putAs(HQ, id, """
+                        {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "002",
+                         "status": "INACTIVE"}""")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("staf.uji01"))
+                .andExpect(jsonPath("$.fullName").value("Nama Baru"))
+                .andExpect(jsonPath("$.email").value("baru@contoh.test"))
+                .andExpect(jsonPath("$.branchCode").value("002"))
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+
+        mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
+                .andExpect(jsonPath("$.username").value("staf.uji01"))
+                .andExpect(jsonPath("$.fullName").value("Nama Baru"))
+                .andExpect(jsonPath("$.email").value("baru@contoh.test"))
+                .andExpect(jsonPath("$.branchCode").value("002"))
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+
+        var timestamps = dsl.fetchSingle("select created_at, updated_at from staff_member where id = ?", id);
+        assertThat(timestamps.get(0, OffsetDateTime.class)).isEqualTo(longAgo);
+        assertThat(timestamps.get(1, OffsetDateTime.class)).isAfter(longAgo);
+    }
+
+    @Test
+    void putCannotChangeUsername() throws Exception {
+        long id = create("staf.uji01", "uji01@contoh.test");
+
+        putAs(HQ, id, body("staf.lain", "Nama Baru", "uji01@contoh.test", "001"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.username").exists());
+
+        mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
+                .andExpect(jsonPath("$.username").value("staf.uji01"))
+                .andExpect(jsonPath("$.fullName").value("Staf Uji"));
+    }
+
+    @Test
+    void putMayRepeatTheCurrentUsername() throws Exception {
+        long id = create("staf.uji01", "uji01@contoh.test");
+
+        putAs(HQ, id, body("staf.uji01", "Nama Baru", "uji01@contoh.test", "001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Nama Baru"));
+    }
+
+    // Authorization (admin = HQ role)
+
+    @Test
+    void nonHqStaffAreForbiddenAndChangeNothing() throws Exception {
+        long id = create("staf.uji01", "uji01@contoh.test");
+
+        mvc.perform(get("/api/users").header("Authorization", TELLER)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/users/{id}", id).header("Authorization", TELLER)).andExpect(status().isForbidden());
+        postAs(TELLER, body("staf.uji02", "Staf Uji", "uji02@contoh.test", "001")).andExpect(status().isForbidden());
+        putAs(TELLER, id, changes("Nama Baru", "uji01@contoh.test", "001")).andExpect(status().isForbidden());
+
+        assertThat(staffCount()).isEqualTo(1);
+        mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
+                .andExpect(jsonPath("$.fullName").value("Staf Uji"));
+    }
+
+    /** The role check comes before validation, so non-HQ staff learn nothing from field errors. */
+    @Test
+    void nonHqStaffGet403EvenForInvalidRequests() throws Exception {
+        postAs(TELLER, body("Bukan Valid", " ", "bukan-email", "999"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errors").doesNotExist());
+        putAs(TELLER, 1, "{not json").andExpect(status().isForbidden());
+        mvc.perform(get("/api/users").param("size", "0").header("Authorization", TELLER))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/users/{id}", "abc").header("Authorization", TELLER))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void anonymousRequestsAreUnauthorized() throws Exception {
+        mvc.perform(get("/api/users")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/users/{id}", 1)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/users").contentType(MediaType.APPLICATION_JSON)
+                        .content(body("staf.uji01", "Staf Uji", "uji01@contoh.test", "001")))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(put("/api/users/{id}", 1).contentType(MediaType.APPLICATION_JSON)
+                        .content(changes("Staf Uji", "uji01@contoh.test", "001")))
+                .andExpect(status().isUnauthorized());
+        assertThat(staffCount()).isZero();
+    }
+
+    @Test
+    void tokensForAnotherAudienceAreRejected() throws Exception {
+        // Sanity check of the test decoder, which mirrors production's cbs-api audience rule.
+        mvc.perform(get("/api/users").header("Authorization", TOKENS.bearerForAudience("other-api", "hq.uji", "002", "hq")))
+                .andExpect(status().isUnauthorized());
+    }
+
+    // Audit (CLAUDE.md: every action, with user, branch, business date, timestamp)
+
+    @Test
+    void actionsArePublishedForTheAuditLog() throws Exception {
+        Instant before = Instant.now();
+        long id = create("staf.uji01", "uji01@contoh.test");
+        mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ)).andExpect(status().isOk());
+        putAs(HQ, id, changes("Nama Baru", "uji01@contoh.test", "001")).andExpect(status().isOk());
+        mvc.perform(get("/api/users").header("Authorization", HQ)).andExpect(status().isOk());
+        Instant after = Instant.now();
+
+        var audited = events.stream(AuditableAction.class).toList();
+        assertThat(audited).extracting(AuditableAction::action).containsExactly(
+                "STAFF_MEMBER_CREATED", "STAFF_MEMBER_VIEWED", "STAFF_MEMBER_UPDATED", "STAFF_MEMBER_LISTED");
+        assertThat(audited).extracting(AuditableAction::subjectId)
+                .containsExactly(String.valueOf(id), String.valueOf(id), String.valueOf(id), null);
+        assertThat(audited).allSatisfy(a -> {
+            assertThat(a.subjectType()).isEqualTo("STAFF_MEMBER");
+            assertThat(a.username()).isEqualTo("hq.uji");
+            assertThat(a.branchCode()).isEqualTo("002");
+            assertThat(a.businessDate()).isEqualTo(BUSINESS_DATE);
+            assertThat(a.occurredAt()).isBetween(before, after);
+        });
+    }
+
+    @Test
+    void errorResponsesAreProblemDetails() throws Exception {
+        mvc.perform(get("/api/users/{id}", 999_999).header("Authorization", HQ))
+                .andExpect(header().string("Content-Type", containsString("application/problem+json")))
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.instance").value(endsWith("/api/users/999999")));
+    }
+}

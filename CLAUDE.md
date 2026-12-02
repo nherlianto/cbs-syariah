@@ -26,7 +26,7 @@ Java 21, Spring Boot 4.1, Gradle (Kotlin DSL), Spring Modulith, PostgreSQL, Flyw
 ```
 backend/   one Spring Boot app; one package per module: ledger, customer, deposit,
            financing, profitsharing, teller, fee, shariagovernance, eod,
-           reporting, migration, audit, security
+           reporting, migration, audit, security, branch, staff
 frontend/  React + TS back office (teller and back-office staff only)
 infra/     docker-compose (Postgres, Keycloak), images, deployment
 docs/adr/  decisions
