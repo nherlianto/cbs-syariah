@@ -419,7 +419,7 @@ class StaffApiIntegrationTests {
     void putUpdatesNameEmailAndBranchOnly() throws Exception {
         long id = create("staf.uji01", "uji01@contoh.test");
         var longAgo = OffsetDateTime.parse("2020-01-01T00:00:00Z");
-        dsl.execute("update staff_member set created_at = ?, updated_at = ? where id = ?", longAgo, longAgo, id);
+        dsl.execute("update staff_member set created_at = ?::timestamptz, updated_at = ?::timestamptz where id = ?", longAgo, longAgo, id);
 
         putAs(HQ, id, """
                         {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "002",
