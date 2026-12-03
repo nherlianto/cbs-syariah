@@ -169,6 +169,14 @@ _Avoid_: blacklist, sanctions list
 
 ### Operations
 
+**Branch** (Kantor):
+An office of the bank, identified by a branch code (e.g. 001); staff and their data belong to one branch.
+_Avoid_: outlet, site
+
+**Staff Member**:
+A bank employee recorded in the staff directory, identified by the same username they log in with; managed by HQ, with login and roles held in Keycloak.
+_Avoid_: user (alone), employee, operator
+
 **Vault** (Khasanah):
 A branch's cash store, held as its own GL account.
 

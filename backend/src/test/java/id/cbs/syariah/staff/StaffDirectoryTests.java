@@ -1,0 +1,295 @@
+package id.cbs.syariah.staff;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import id.cbs.syariah.audit.AuditableAction;
+import id.cbs.syariah.security.StaffRole;
+import id.cbs.syariah.security.StaffUser;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
+
+/** Staff directory rules (issue #2), with in-memory collaborators. Test data is synthetic. */
+class StaffDirectoryTests {
+
+    // The business date differs from the clock's date, so using the wall clock for "today" fails.
+    static final LocalDate BUSINESS_DATE = LocalDate.of(2026, 11, 18);
+    static final Instant NOW = Instant.parse("2026-11-20T03:00:00Z");
+    // The actor's branch differs from the members' branch (001), so auditing the wrong branch fails.
+    static final StaffUser HQ_ADMIN = new StaffUser("hq.uji", "HQ Uji", "002", Set.of(StaffRole.HQ));
+
+    InMemoryStaffMembers repository;
+    List<Object> events;
+    StaffDirectory directory;
+
+    @BeforeEach
+    void setUp() {
+        repository = new InMemoryStaffMembers();
+        events = new ArrayList<>();
+        directory = new StaffDirectory(
+                repository,
+                code -> Set.of("001", "002").contains(code),
+                () -> BUSINESS_DATE,
+                events::add,
+                Clock.fixed(NOW, ZoneId.of("Asia/Jakarta")));
+    }
+
+    static NewStaffMember newMember(String username, String email) {
+        return new NewStaffMember(username, "Staf Uji", email, "001");
+    }
+
+    // AC1
+
+    @Test
+    void createdStaffMembersAreActive() {
+        long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+
+        var member = directory.find(id, HQ_ADMIN);
+        assertThat(member.username()).isEqualTo("staf.uji01");
+        assertThat(member.fullName()).isEqualTo("Staf Uji");
+        assertThat(member.email()).isEqualTo("uji01@contoh.test");
+        assertThat(member.branchCode()).isEqualTo("001");
+        assertThat(member.status()).isEqualTo(StaffStatus.ACTIVE);
+    }
+
+    @Test
+    void creatingAStaffMemberIsAudited() {
+        long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+
+        assertThat(events).containsExactly(new AuditableAction(
+                "STAFF_MEMBER_CREATED", "STAFF_MEMBER", String.valueOf(id), "hq.uji", "002", BUSINESS_DATE, NOW));
+    }
+
+    // AC2
+
+    @Test
+    void usernamesAreUnique() {
+        directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+
+        assertThatThrownBy(() -> directory.create(newMember("staf.uji01", "lain@contoh.test"), HQ_ADMIN))
+                .isInstanceOfSatisfying(DuplicateStaffMemberException.class,
+                        e -> assertThat(e.field()).isEqualTo("username"));
+    }
+
+    @Test
+    void emailsAreUniqueIgnoringCase() {
+        directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+
+        assertThatThrownBy(() -> directory.create(newMember("staf.uji02", "UJI01@Contoh.Test"), HQ_ADMIN))
+                .isInstanceOfSatisfying(DuplicateStaffMemberException.class,
+                        e -> assertThat(e.field()).isEqualTo("email"));
+    }
+
+    @Test
+    void updatingToAnotherStaffMembersEmailIsADuplicate() {
+        directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+        long second = directory.create(newMember("staf.uji02", "uji02@contoh.test"), HQ_ADMIN);
+
+        assertThatThrownBy(() -> directory.update(second,
+                        new StaffMemberChanges(null, "Staf Uji", "uji01@contoh.test", "001"), HQ_ADMIN))
+                .isInstanceOfSatisfying(DuplicateStaffMemberException.class,
+                        e -> assertThat(e.field()).isEqualTo("email"));
+    }
+
+    @Test
+    void keepingYourOwnEmailOnUpdateIsNotADuplicate() {
+        long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+
+        var updated = directory.update(id, new StaffMemberChanges(null, "Nama Baru", "UJI01@contoh.test", "001"), HQ_ADMIN);
+
+        assertThat(updated.fullName()).isEqualTo("Nama Baru");
+    }
+
+    // AC3
+
+    @Test
+    void unknownBranchIsRejectedOnCreate() {
+        var request = new NewStaffMember("staf.uji01", "Staf Uji", "uji01@contoh.test", "999");
+
+        assertThatThrownBy(() -> directory.create(request, HQ_ADMIN))
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class,
+                        e -> assertThat(e.fieldErrors()).containsOnlyKeys("branchCode"));
+        assertThat(repository.rows).isEmpty();
+    }
+
+    @Test
+    void unknownBranchIsRejectedOnUpdate() {
+        long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+
+        assertThatThrownBy(() -> directory.update(id,
+                        new StaffMemberChanges(null, "Staf Uji", "uji01@contoh.test", "999"), HQ_ADMIN))
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class,
+                        e -> assertThat(e.fieldErrors()).containsOnlyKeys("branchCode"));
+    }
+
+    // AC4
+
+    @Test
+    void listingPagesAndFiltersByStatus() {
+        for (int i = 1; i <= 5; i++) {
+            directory.create(newMember("staf.uji0" + i, "uji0" + i + "@contoh.test"), HQ_ADMIN);
+        }
+        repository.setStatus(2, StaffStatus.INACTIVE);
+        repository.setStatus(4, StaffStatus.INACTIVE);
+
+        var firstActive = directory.list(Optional.of(StaffStatus.ACTIVE), 0, 2, HQ_ADMIN);
+        assertThat(firstActive.content()).extracting(StaffMember::username).containsExactly("staf.uji01", "staf.uji03");
+        assertThat(firstActive.totalElements()).isEqualTo(3);
+
+        var secondActive = directory.list(Optional.of(StaffStatus.ACTIVE), 1, 2, HQ_ADMIN);
+        assertThat(secondActive.content()).extracting(StaffMember::username).containsExactly("staf.uji05");
+
+        var all = directory.list(Optional.empty(), 0, 10, HQ_ADMIN);
+        assertThat(all.totalElements()).isEqualTo(5);
+    }
+
+    @Test
+    void invalidPagingIsRejectedAsInvalidNotAsAServerError() {
+        assertThatThrownBy(() -> directory.list(Optional.empty(), -1, 10, HQ_ADMIN))
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class,
+                        e -> assertThat(e.fieldErrors()).containsOnlyKeys("page"));
+        assertThatThrownBy(() -> directory.list(Optional.empty(), 0, 0, HQ_ADMIN))
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class,
+                        e -> assertThat(e.fieldErrors()).containsOnlyKeys("size"));
+        assertThatThrownBy(() -> directory.list(Optional.empty(), 0, 101, HQ_ADMIN))
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class,
+                        e -> assertThat(e.fieldErrors()).containsOnlyKeys("size"));
+    }
+
+    // AC5
+
+    @Test
+    void findingAnUnknownIdFails() {
+        assertThatThrownBy(() -> directory.find(42, HQ_ADMIN)).isInstanceOf(StaffMemberNotFoundException.class);
+    }
+
+    @Test
+    void updatingAnUnknownIdFails() {
+        assertThatThrownBy(() -> directory.update(42,
+                        new StaffMemberChanges(null, "Staf Uji", "uji01@contoh.test", "001"), HQ_ADMIN))
+                .isInstanceOf(StaffMemberNotFoundException.class);
+    }
+
+    // AC6
+
+    @Test
+    void updateChangesNameEmailAndBranchButNotUsername() {
+        long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+
+        var updated = directory.update(id,
+                new StaffMemberChanges("staf.uji01", "Nama Baru", "baru@contoh.test", "002"), HQ_ADMIN);
+
+        assertThat(updated.username()).isEqualTo("staf.uji01");
+        assertThat(updated.fullName()).isEqualTo("Nama Baru");
+        assertThat(updated.email()).isEqualTo("baru@contoh.test");
+        assertThat(updated.branchCode()).isEqualTo("002");
+        assertThat(updated.status()).isEqualTo(StaffStatus.ACTIVE);
+        assertThat(events).last().extracting("action").isEqualTo("STAFF_MEMBER_UPDATED");
+    }
+
+    @Test
+    void changingTheUsernameIsRejected() {
+        long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+
+        assertThatThrownBy(() -> directory.update(id,
+                        new StaffMemberChanges("staf.lain", "Staf Uji", "uji01@contoh.test", "001"), HQ_ADMIN))
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class,
+                        e -> assertThat(e.fieldErrors()).containsOnlyKeys("username"));
+        assertThat(directory.find(id, HQ_ADMIN).username()).isEqualTo("staf.uji01");
+    }
+
+    // Audit of reads (CLAUDE.md: viewing is an action too)
+
+    @Test
+    void viewingAndListingAreAudited() {
+        long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+        events.clear();
+
+        directory.find(id, HQ_ADMIN);
+        directory.list(Optional.empty(), 0, 10, HQ_ADMIN);
+
+        assertThat(events).extracting("action").containsExactly("STAFF_MEMBER_VIEWED", "STAFF_MEMBER_LISTED");
+    }
+
+    /**
+     * Enforces the table's unique username and unique lower(email) the way Postgres does, by
+     * throwing {@link DuplicateKeyException}, so a service that skipped its own checks fails here
+     * too. Ids are assigned in insert order. Timestamps are not kept.
+     */
+    static final class InMemoryStaffMembers implements StaffMemberRepository {
+
+        final Map<Long, StaffMember> rows = new LinkedHashMap<>();
+        long nextId = 1;
+
+        @Override
+        public long insert(NewStaffMember member, StaffStatus status, Instant at) {
+            requireUnique(member.username(), member.email(), null);
+            long id = nextId++;
+            rows.put(id, new StaffMember(id, member.username(), member.fullName(), member.email(), member.branchCode(), status));
+            return id;
+        }
+
+        @Override
+        public Optional<StaffMember> findById(long id) {
+            return Optional.ofNullable(rows.get(id));
+        }
+
+        @Override
+        public boolean existsByUsername(String username) {
+            return rows.values().stream().anyMatch(m -> m.username().equals(username));
+        }
+
+        @Override
+        public Optional<Long> findIdByEmailIgnoringCase(String email) {
+            return rows.values().stream()
+                    .filter(m -> m.email().toLowerCase(Locale.ROOT).equals(email.toLowerCase(Locale.ROOT)))
+                    .map(StaffMember::id)
+                    .findFirst();
+        }
+
+        @Override
+        public void update(long id, String fullName, String email, String branchCode, Instant at) {
+            var m = rows.get(id);
+            requireUnique(m.username(), email, id);
+            rows.put(id, new StaffMember(id, m.username(), fullName, email, branchCode, m.status()));
+        }
+
+        private void requireUnique(String username, String email, Long self) {
+            for (var m : rows.values()) {
+                if (Long.valueOf(m.id()).equals(self)) {
+                    continue;
+                }
+                if (m.username().equals(username)) {
+                    throw new DuplicateKeyException("staff_member_username_key");
+                }
+                if (m.email().toLowerCase(Locale.ROOT).equals(email.toLowerCase(Locale.ROOT))) {
+                    throw new DuplicateKeyException("staff_member_email_key");
+                }
+            }
+        }
+
+        @Override
+        public StaffPage findPage(Optional<StaffStatus> status, int page, int size) {
+            var matching = rows.values().stream().filter(m -> status.map(s -> m.status() == s).orElse(true)).toList();
+            var content = matching.stream().skip((long) page * size).limit(size).toList();
+            return new StaffPage(content, page, size, matching.size());
+        }
+
+        void setStatus(long id, StaffStatus status) {
+            var m = rows.get(id);
+            rows.put(id, new StaffMember(id, m.username(), m.fullName(), m.email(), m.branchCode(), status));
+        }
+    }
+}
