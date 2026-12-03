@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A core banking system for a single Indonesian **BPRS** (sharia rural bank), built as a pilot with production-grade foundations. It operates under OJK regulation, DSN-MUI fatwas, and PSAK 101–112 / PAPSI accounting. MVP products: tabungan wadiah, tabungan mudharabah, deposito mudharabah, and murabahah financing.
+A multi-tenant core banking system that serves many Indonesian **BPRS** (sharia rural banks) from one deployment, built with production-grade foundations. Each BPRS is a **tenant** (ADR 0008). It operates under OJK regulation, DSN-MUI fatwas, and PSAK 101–112 / PAPSI accounting. MVP products: tabungan wadiah, tabungan mudharabah, deposito mudharabah, and murabahah financing. Also in scope after the MVP: rahn emas (gadai emas, ADR 0010) and transfer dana through each tenant's correspondent bank (ADR 0009).
 
 - `GLOSSARY.md` is the domain vocabulary. Read it before naming anything, and use its terms in code, comments, and conversation.
 - `docs/adr/` records the architectural decisions. Read the relevant ADR before changing ledger, persistence, module boundaries, EOD, profit sharing, or deployment.
@@ -36,6 +36,13 @@ Modules call each other only through a module's public API or application events
 
 Spring Batch is added together with the `eod` module, as `spring-boot-starter-batch-jdbc`, with its schema managed by Flyway rather than auto-initialised.
 
+## Tenancy invariants
+
+- **Every row has a tenant.** Every business table carries `tenant_id`, inside its primary, unique and foreign keys, with row-level security forced on (ADR 0008).
+- **Every transaction is tenant-scoped.** `app.tenant_id` is set with `SET LOCAL` from the authenticated user's `tenant` claim; code never passes a tenant id taken from a request body or path.
+- **Configuration is per tenant.** COA, journal templates, products, nisbah, fees, DPS approvals, branches, business date and EOD all belong to one tenant.
+- **Isolation is tested.** Each module's tests prove that tenant B can neither read nor write tenant A's data.
+
 ## Ledger invariants
 
 Every change that moves money preserves all of these:
@@ -61,8 +68,8 @@ Every change that moves money preserves all of these:
 ## Compliance constraints
 
 - Customer data and production systems stay in Indonesia (ADR 0007). That includes any third-party logging, monitoring, or AI service.
-- Every action, including viewing customer data, is written to the audit log with user, branch, business date, and timestamp.
-- Staff see only their own branch's data unless they hold an HQ role.
+- Every action, including viewing customer data, is written to the audit log with tenant, user, branch, business date, and timestamp.
+- Staff see only their own tenant's data, and within it only their own branch unless they hold an HQ role. The platform operator role never sees customer data.
 - Sensitive actions (account opening, financing disbursement, reversals, parameter changes, over-limit cash) require maker-checker approval.
 
 ## Testing financial logic
