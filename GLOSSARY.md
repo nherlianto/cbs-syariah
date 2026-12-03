@@ -1,6 +1,6 @@
 # CBS Syariah
 
-Core banking system for an Indonesian sharia rural bank (BPRS): customer records, sharia savings and time deposits, murabahah financing, and the general ledger they post to, under OJK supervision and DSN-MUI fatwas.
+Multi-tenant core banking system for Indonesian sharia rural banks (BPRS): customer records, sharia savings and time deposits, murabahah financing, and the general ledger they post to, under OJK supervision and DSN-MUI fatwas.
 
 ## Language
 
@@ -9,6 +9,14 @@ Core banking system for an Indonesian sharia rural bank (BPRS): customer records
 **BPRS** (Bank Pembiayaan Rakyat Syariah):
 An OJK-licensed sharia rural bank; may take savings and time deposits and extend financing, but offers no current accounts (giro) and no foreign exchange.
 _Avoid_: rural bank, BPR
+
+**Tenant**:
+One BPRS served by the shared deployment; all its data, configuration, business date and DPS approvals are separate from every other tenant's.
+_Avoid_: client, customer (a customer is a CIF), organisation
+
+**Platform Operator**:
+The staff role that onboards tenants and runs the shared platform; it never reads customer data.
+_Avoid_: super admin, root
 
 **OJK** (Otoritas Jasa Keuangan):
 The Indonesian financial services authority that licenses and supervises the bank and receives its regulatory reports.
@@ -127,6 +135,30 @@ A financing at kolektibilitas 1 or 2; its margin is recognised on schedule. At 3
 The provision the bank must set aside against financing, at OJK rates per kolektibilitas.
 _Avoid_: loan loss provision, CKPN, impairment
 
+**Rahn Emas** (Gadai Emas):
+Gold-backed financing made of three akad: a qardh to the customer, the customer's gold held as rahn collateral, and ijarah ujrah for its safekeeping (ADR 0010).
+_Avoid_: pawn loan, gold loan, interest
+
+**Qardh**:
+A benevolent loan repaid at exactly the amount received, with no return to the bank.
+_Avoid_: loan (alone), interest-free loan
+
+**Ujrah**:
+A fee for a service under an ijarah or wakalah akad; in rahn emas it is set by the gold's weight and the safekeeping period, never by the qardh amount.
+_Avoid_: interest, rental rate, margin
+
+**Marhun**:
+The gold item held as collateral in a rahn emas, recorded individually with weight, caratage and taksiran.
+_Avoid_: pawned item, security
+
+**Taksiran**:
+The appraised value of a marhun, which caps the qardh that can be given against it.
+_Avoid_: valuation (alone), LTV base
+
+**Lelang**:
+The sale of a marhun after default; proceeds settle qardh, ujrah and sale costs, and any surplus goes back to the customer.
+_Avoid_: foreclosure, auction (alone)
+
 ### Ledger and time
 
 **Journal**:
@@ -175,6 +207,18 @@ A branch's cash store, held as its own GL account.
 **Till** (Kas Teller):
 The cash a single teller holds during a session, drawn from and returned to the vault.
 _Avoid_: drawer, cash box
+
+**Correspondent Bank** (Bank Koresponden):
+The sharia bank where a tenant holds its settlement account and through which it sends and receives interbank transfers; BSI is the first supported.
+_Avoid_: partner bank, clearing bank
+
+**ABA** (Antar Bank Aktiva):
+A tenant's placement with another bank, including its settlement account at the correspondent bank.
+_Avoid_: nostro (for a BPRS), due from banks
+
+**Transfer Dana**:
+An interbank transfer to or from a customer's tabungan, routed through the tenant's correspondent bank (ADR 0009).
+_Avoid_: remittance, wire, SKN/RTGS (the BPRS is not a direct participant)
 
 **RAK** (Rekening Antar Kantor):
 The inter-branch account through which funds and cash move between branches.
