@@ -1,0 +1,25 @@
+on:
+  issues: { types: [labeled] }
+# Nothing by default; the job below grants only what it needs.
+permissions: {}
+jobs:
+  build:
+    if: github.event.label.name == 'agent:ready'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write       # push the implementation branch
+      pull-requests: write  # open the PR
+      issues: write         # comment progress on the issue
+      id-token: write       # claude-code-action's OIDC token exchange
+      actions: read         # read CI results while fixing findings
+    timeout-minutes: 30
+    concurrency: factory-${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: "Implement issue #${{ github.event.issue.number }}.
+            Follow CLAUDE.md. Tests first. Run the reviewer
+            subagents, fix findings, then open a PR."
+          claude_args: "--max-turns 40"
