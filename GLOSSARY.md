@@ -181,8 +181,12 @@ The inter-branch account through which funds and cash move between branches.
 _Avoid_: inter-office account, IBT
 
 **Maker-Checker**:
-The rule that a sensitive action entered by one user takes effect only after a second, authorised user approves it.
+The rule that a sensitive action entered by one staff member (the maker) takes effect only after a second, authorised staff member (the checker) approves it.
 _Avoid_: dual control, four-eyes
+
+**Approval Request**:
+A sensitive action entered by a maker and waiting for a checker; it is Pending until a checker approves it or rejects it with a reason, the maker withdraws it, or it expires after a set number of business days.
+_Avoid_: pending change, ticket, approval (alone)
 
 ### Reporting
 
