@@ -12,8 +12,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Creates, finds, lists and updates staff directory entries. Every call is published as an
- * {@link AuditableAction} on behalf of the acting staff member.
+ * Creates, finds, lists and updates staff directory entries of the acting staff member's tenant.
+ * The tenant is never passed in: each transaction is scoped to it, and row-level security keeps
+ * every other tenant's entries out of sight. Every call is published as an {@link AuditableAction}
+ * on behalf of the acting staff member.
  */
 @Service
 class StaffDirectory {
@@ -101,7 +103,7 @@ class StaffDirectory {
     private void audit(String action, String subjectId, StaffUser actor) {
         Objects.requireNonNull(actor, "actor");
         events.publishEvent(new AuditableAction(
-                action, SUBJECT_TYPE, subjectId, actor.username(), actor.branchCode(),
+                action, SUBJECT_TYPE, subjectId, actor.tenantId(), actor.username(), actor.branchCode(),
                 businessDates.today(), clock.instant()));
     }
 }

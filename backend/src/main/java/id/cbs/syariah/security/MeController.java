@@ -9,11 +9,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class MeController {
 
-    record MeResponse(String username, String fullName, String branchCode, List<String> roles) {}
+    record MeResponse(String username, String fullName, String tenantId, String branchCode, List<String> roles) {}
 
     @GetMapping("/api/me")
     MeResponse me(@AuthenticationPrincipal StaffUser staff) {
         var roles = staff.roles().stream().map(Enum::name).sorted().toList();
-        return new MeResponse(staff.username(), staff.fullName(), staff.branchCode(), roles);
+        return new MeResponse(staff.username(), staff.fullName(), staff.tenantId(), staff.branchCode(), roles);
     }
 }

@@ -48,6 +48,13 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// bootRun is for local development: dev database credentials and the two dev tenants' seed.
+tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
+    if (System.getenv("SPRING_PROFILES_ACTIVE") == null) {
+        systemProperty("spring.profiles.active", "dev")
+    }
+}
+
 tasks.withType<Test> {
     useJUnitPlatform {
         includeEngines("junit-jupiter", "jqwik")

@@ -1,0 +1,136 @@
+package id.cbs.syariah;
+
+import static id.cbs.syariah.security.TestStaff.callAs;
+import static id.cbs.syariah.security.TestStaff.staff;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.jayway.jsonpath.JsonPath;
+import id.cbs.syariah.branch.Branches;
+import id.cbs.syariah.eod.BusinessDates;
+import id.cbs.syariah.security.StaffRole;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * The dev profile seeds two tenants whose directory records match the users in the Keycloak realm
+ * import, so every dev login has a directory entry in its own tenant. Its own database, because
+ * the seed must not leak into the other tests.
+ */
+@SpringBootTest
+@ActiveProfiles("dev")
+class DevSeedTests {
+
+    static final TestDatabase DATABASE = new TestDatabase();
+    static final Path REALM = Path.of("../infra/keycloak/cbs-realm.json");
+    static final List<String> TENANTS = List.of("bprsa", "bprsb");
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        DATABASE.register(registry);
+    }
+
+    @Autowired
+    BusinessDates businessDates;
+
+    @Autowired
+    Branches branches;
+
+    record Login(String tenant, String username, String branch, String email, Set<String> roles) {}
+
+    static String realm() throws IOException {
+        return Files.readString(REALM);
+    }
+
+    static List<Login> realmLogins() throws IOException {
+        List<Map<String, Object>> users = JsonPath.read(realm(), "$.users[*]");
+        var logins = new ArrayList<Login>();
+        for (var user : users) {
+            @SuppressWarnings("unchecked")
+            var attributes = (Map<String, List<String>>) user.getOrDefault("attributes", Map.of());
+            @SuppressWarnings("unchecked")
+            var roles = new TreeSet<>((List<String>) user.get("realmRoles"));
+            logins.add(new Login(
+                    attributes.getOrDefault("tenant", List.of()).stream().findFirst().orElse(null),
+                    (String) user.get("username"),
+                    attributes.getOrDefault("branch", List.of()).stream().findFirst().orElse(null),
+                    (String) user.get("email"),
+                    roles));
+        }
+        return logins;
+    }
+
+    @Test
+    void eachTenantHasItsHqTellerAndSupervisorLogins() throws IOException {
+        var logins = realmLogins();
+        for (var tenant : TENANTS) {
+            assertThat(logins).filteredOn(l -> tenant.equals(l.tenant()))
+                    .extracting(Login::username, Login::roles)
+                    .containsExactlyInAnyOrder(
+                            org.assertj.core.groups.Tuple.tuple(tenant + ".hq1", Set.of("hq")),
+                            org.assertj.core.groups.Tuple.tuple(tenant + ".hq2", Set.of("hq")),
+                            org.assertj.core.groups.Tuple.tuple(tenant + ".teller1", Set.of("teller")),
+                            org.assertj.core.groups.Tuple.tuple(tenant + ".spv1", Set.of("supervisor")));
+        }
+    }
+
+    @Test
+    void thePlatformOperatorLoginHasNoTenantOrBranch() throws IOException {
+        assertThat(realmLogins()).filteredOn(l -> l.tenant() == null)
+                .singleElement()
+                .satisfies(op -> {
+                    assertThat(op.username()).isEqualTo("platform.op1");
+                    assertThat(op.roles()).containsExactly("platform_operator");
+                    assertThat(op.branch()).isNull();
+                });
+        List<String> realmRoles = JsonPath.read(realm(), "$.roles.realm[*].name");
+        assertThat(realmRoles).contains("platform_operator");
+    }
+
+    @Test
+    void theRealmPutsTheTenantIntoTheAccessToken() throws IOException {
+        List<Map<String, Object>> mappers = JsonPath.read(realm(),
+                "$.clients[?(@.clientId == 'cbs-backoffice')].protocolMappers[?(@.name == 'tenant')].config");
+        assertThat(mappers).singleElement().satisfies(config -> assertThat(config)
+                .containsEntry("user.attribute", "tenant")
+                .containsEntry("claim.name", "tenant")
+                .containsEntry("access.token.claim", "true"));
+    }
+
+    @Test
+    void everyTenantLoginHasAMatchingDirectoryRecordInItsTenant() throws IOException {
+        var expected = realmLogins().stream()
+                .filter(l -> l.tenant() != null)
+                .map(l -> List.of(l.tenant(), l.username(), l.branch(), l.email(), "ACTIVE"))
+                .toList();
+
+        var directory = DATABASE.owner()
+                .fetch("select tenant_id, username, branch_code, email, status from staff_member")
+                .map(r -> List.of(r.get(0, String.class), r.get(1, String.class), r.get(2, String.class),
+                        r.get(3, String.class), r.get(4, String.class)));
+
+        assertThat(directory).containsExactlyInAnyOrderElementsOf(expected);
+    }
+
+    @Test
+    void eachTenantHasABusinessDateAndTheBranchesItsStaffWorkAt() throws IOException {
+        for (var tenant : TENANTS) {
+            var hq = staff(tenant, tenant + ".hq1", "001", StaffRole.HQ);
+            assertThat(callAs(hq, businessDates::today)).as("%s business date", tenant).isNotNull();
+            for (var login : realmLogins().stream().filter(l -> tenant.equals(l.tenant())).toList()) {
+                assertThat(callAs(hq, () -> branches.exists(login.branch()))).as("%s branch %s", tenant, login.branch()).isTrue();
+            }
+        }
+    }
+}

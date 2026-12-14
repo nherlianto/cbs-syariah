@@ -12,12 +12,26 @@ A multi-tenant core banking system that serves many Indonesian **BPRS** (sharia 
 ## Commands
 
 ```bash
-docker compose -f infra/docker-compose.yml up -d   # Postgres :15432, Keycloak :8180 (realm "cbs", dev users teller1/spv1)
+docker compose -f infra/docker-compose.yml up -d   # Postgres :15432, Keycloak :8180 (realm "cbs", dev logins below)
 ./gradlew build                                    # compile + all backend tests (needs JDK 21 and Docker for Testcontainers)
 ./gradlew :backend:test --tests 'id.cbs.syariah.shared.MoneyTests'   # one test class
-./gradlew :backend:bootRun
+./gradlew :backend:bootRun                         # runs with the "dev" profile: dev DB credentials + dev tenant seed
 cd frontend && npm run dev | npm run build | npm run lint
 ```
+
+Dev logins (password = username). Two tenants, `bprsa` and `bprsb`, each with branches 001 and 002 and matching staff directory records seeded by `backend/src/main/resources/db/dev/R__dev_seed.sql`:
+
+| Login | Tenant | Branch | Role |
+|---|---|---|---|
+| `bprsa.hq1`, `bprsa.hq2` | bprsa | 001 | hq |
+| `bprsa.teller1` | bprsa | 002 | teller |
+| `bprsa.spv1` | bprsa | 002 | supervisor |
+| `bprsb.hq1`, `bprsb.hq2` | bprsb | 001 | hq |
+| `bprsb.teller1` | bprsb | 002 | teller |
+| `bprsb.spv1` | bprsb | 002 | supervisor |
+| `platform.op1` | none | none | platform_operator (only `/api/platform/**`) |
+
+The Postgres role `cbs_app` (the backend's login) is created by `infra/postgres/init` only when the volume is new. Upgrading from a pre-tenancy dev database means resetting it: `docker compose -f infra/docker-compose.yml down -v`, then `up -d`.
 
 ## Stack and layout
 
@@ -34,7 +48,9 @@ docs/adr/  decisions
 
 Modules call each other only through a module's public API or application events, and each module owns its own tables. `ModularityTests` enforces this. `shared` is the only module every other module may depend on, and it holds value types only.
 
-Staff log in to Keycloak from the back office (authorization code + PKCE); the backend is a resource server that requires the `cbs-api` audience and a `branch` claim. The `security` module maps the token to a `StaffUser` (username, branch, `StaffRole`s), read via `CurrentStaff`; use it for branch scoping and the audit log, not the raw JWT. Realm changes in `infra/keycloak/cbs-realm.json` apply only on a fresh import: `docker compose -f infra/docker-compose.yml up -d --force-recreate keycloak`.
+Staff log in to Keycloak from the back office (authorization code + PKCE); the backend is a resource server that requires the `cbs-api` audience and, outside `/api/platform/**`, a `tenant` and a `branch` claim. The `security` module maps the token to a `StaffUser` (username, tenant, branch, `StaffRole`s), read via `CurrentStaff`; use it for branch scoping and the audit log, not the raw JWT. A `PLATFORM_OPERATOR` token carries no tenant or branch, becomes a `PlatformOperator`, and is accepted only on `/api/platform/**`.
+
+The `security` module's transaction manager runs `SET LOCAL app.tenant_id` from the `StaffUser`'s tenant at the start of every transaction, so all data access must run inside a transaction (`@Transactional`); a statement outside one, or a transaction without a staff member, sees no tenant rows. New tenant tables take `tenant_id ... default current_tenant_id()`, put it first in every primary and unique key, and enable and force row-level security with the `tenant_isolation` policy (see `V4__tenancy.sql`). The backend connects as `cbs_app`, which owns no tables; Flyway migrates as the owner (`spring.flyway.user`). Integration tests register `TestDatabase.SHARED`, which sets up the same two roles, and use `TestStaff` to act as a tenant's staff member. Realm changes in `infra/keycloak/cbs-realm.json` apply only on a fresh import: `docker compose -f infra/docker-compose.yml up -d --force-recreate keycloak`.
 
 Spring Batch is added together with the `eod` module, as `spring-boot-starter-batch-jdbc`, with its schema managed by Flyway rather than auto-initialised.
 

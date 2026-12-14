@@ -1,0 +1,12 @@
+# Local development only (bootRun uses this profile). Credentials are the throwaway values from
+# infra/docker-compose.yml and infra/postgres/init.
+spring:
+  datasource:
+    url: ${CBS_DB_URL:jdbc:postgresql://localhost:15432/cbs}
+    username: ${CBS_DB_USER:cbs_app}
+    password: ${CBS_DB_PASSWORD:cbs_app}
+  flyway:
+    user: ${CBS_DB_OWNER_USER:cbs}
+    password: ${CBS_DB_OWNER_PASSWORD:cbs}
+    # Two dev tenants whose staff match the Keycloak realm import.
+    locations: classpath:db/migration,classpath:db/dev
