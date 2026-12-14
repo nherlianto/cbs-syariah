@@ -14,7 +14,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import id.cbs.syariah.TestDatabase;
 import id.cbs.syariah.audit.AuditableAction;
+import id.cbs.syariah.security.StaffRole;
+import id.cbs.syariah.security.TestStaff;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -28,10 +31,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
@@ -41,36 +44,42 @@ import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Issue #2 end to end: real Postgres, real Flyway migrations, real security filter chain with
- * signed bearer tokens. Test data is synthetic. Branch 001 is seeded by migration; this class adds
- * branch 002 and moves the business date to a past date, and restores both afterwards.
+ * Issues #2 and #11 end to end: real Postgres with row-level security, real Flyway migrations, the
+ * application connected as a non-owner role, and the real security filter chain with signed bearer
+ * tokens. Test data is synthetic. Tenant A ({@code ujia}) has branches 001 and 002, tenant B
+ * ({@code ujib}) only 001; each has its own business date.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Testcontainers
 @RecordApplicationEvents
 @Import(StaffApiIntegrationTests.Tokens.class)
 class StaffApiIntegrationTests {
 
-    @Container
-    @ServiceConnection
-    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        TestDatabase.SHARED.register(registry);
+    }
 
+    static final String TENANT_A = "ujia";
+    static final String TENANT_B = "ujib";
     static final StaffTokens TOKENS = new StaffTokens();
     /** The HQ actor sits at branch 002; members are created at 001, so the audit must use the actor's. */
-    static final String HQ = TOKENS.bearer("hq.uji", "002", "hq");
-    static final String TELLER = TOKENS.bearer("teller.uji", "001", "teller");
+    static final String HQ = TOKENS.bearer(TENANT_A, "ujia.hq", "002", "hq");
+    static final String TELLER = TOKENS.bearer(TENANT_A, "ujia.teller", "001", "teller");
+    static final String HQ_B = TOKENS.bearer(TENANT_B, "ujib.hq", "001", "hq");
     /** Not the wall-clock date, so code reading LocalDate.now() for the audit fails. */
     static final LocalDate BUSINESS_DATE = LocalDate.of(2020, 1, 2);
+    /** Tenant B's date differs, so reading another tenant's business date fails. */
+    static final LocalDate BUSINESS_DATE_B = LocalDate.of(2021, 6, 30);
 
     @TestConfiguration
     static class Tokens {
@@ -90,36 +99,41 @@ class StaffApiIntegrationTests {
     @Autowired
     MockMvc mvc;
 
+    /** The table owner, which bypasses row-level security: for arranging and checking data only. */
+    final DSLContext owner = TestDatabase.SHARED.owner();
+
     @Autowired
     DSLContext dsl;
 
     @Autowired
-    ApplicationEvents events;
+    TransactionTemplate tx;
 
-    LocalDate originalBusinessDate;
+    @Autowired
+    ApplicationEvents events;
 
     @BeforeEach
     void setUp() {
-        dsl.deleteFrom(DSL.table("staff_member")).execute();
-        dsl.execute("insert into branch (code, name) values ('002', 'Cabang Uji') on conflict do nothing");
-        originalBusinessDate = businessDate();
-        dsl.execute("update business_date set business_date = ?", BUSINESS_DATE);
+        cleanUp();
+        owner.execute("insert into branch (tenant_id, code, name) values"
+                + " ('ujia', '001', 'Kantor Pusat A'), ('ujia', '002', 'Cabang Uji A'), ('ujib', '001', 'Kantor Pusat B')");
+        owner.execute("insert into business_date (tenant_id, business_date) values ('ujia', ?), ('ujib', ?)",
+                BUSINESS_DATE, BUSINESS_DATE_B);
     }
 
     @AfterEach
-    void restore() {
-        dsl.execute("update business_date set business_date = ?", originalBusinessDate);
-        dsl.deleteFrom(DSL.table("staff_member")).execute();
-        dsl.execute("delete from branch where code = '002'");
+    void cleanUp() {
+        for (var table : List.of("staff_member", "branch", "business_date")) {
+            owner.execute("delete from " + table + " where tenant_id in ('ujia', 'ujib')");
+        }
     }
 
-    LocalDate businessDate() {
-        return dsl.select(DSL.field("business_date", LocalDate.class))
-                .from(DSL.table("business_date")).fetchSingle().value1();
-    }
-
+    /** Tenant A's staff members. */
     int staffCount() {
-        return dsl.fetchCount(DSL.table("staff_member"));
+        return staffCount(TENANT_A);
+    }
+
+    int staffCount(String tenantId) {
+        return owner.fetchCount(DSL.table("staff_member"), DSL.field("tenant_id").eq(tenantId));
     }
 
     static String body(String username, String fullName, String email, String branchCode) {
@@ -149,7 +163,11 @@ class StaffApiIntegrationTests {
     }
 
     long create(String username, String email) throws Exception {
-        var result = postAs(HQ, body(username, "Staf Uji", email, "001")).andExpect(status().isCreated()).andReturn();
+        return createAs(HQ, username, email);
+    }
+
+    long createAs(String token, String username, String email) throws Exception {
+        var result = postAs(token, body(username, "Staf Uji", email, "001")).andExpect(status().isCreated()).andReturn();
         return ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
     }
 
@@ -242,8 +260,23 @@ class StaffApiIntegrationTests {
     }
 
     void insertRow(String username, String email) {
-        dsl.execute("insert into staff_member (username, full_name, email, branch_code, status, created_at, updated_at)"
-                + " values (?, 'Staf Uji', ?, '001', 'ACTIVE', now(), now())", username, email);
+        insertRow(TENANT_A, username, email);
+    }
+
+    /** Inserts through the application's own connection, in a transaction of that tenant. */
+    void insertRow(String tenantId, String username, String email) {
+        TestStaff.runAs(TestStaff.staff(tenantId, tenantId + ".hq", "001", StaffRole.HQ), () -> tx.execute(s -> dsl.execute(
+                "insert into staff_member (username, full_name, email, branch_code, status, created_at, updated_at)"
+                        + " values (?, 'Staf Uji', ?, '001', 'ACTIVE', now(), now())", username, email)));
+    }
+
+    @Test
+    void theDatabaseAllowsTheSameUsernameAndEmailInAnotherTenant() {
+        insertRow(TENANT_A, "staf.uji01", "uji01@contoh.test");
+        insertRow(TENANT_B, "staf.uji01", "UJI01@contoh.test");
+
+        assertThat(staffCount(TENANT_A)).isOne();
+        assertThat(staffCount(TENANT_B)).isOne();
     }
 
     // AC3
@@ -347,7 +380,7 @@ class StaffApiIntegrationTests {
         create("staf.uji01", "uji01@contoh.test");
         long inactive = create("staf.uji02", "uji02@contoh.test");
         create("staf.uji03", "uji03@contoh.test");
-        dsl.update(DSL.table("staff_member"))
+        owner.update(DSL.table("staff_member"))
                 .set(DSL.field("status"), "INACTIVE")
                 .where(DSL.field("id").eq(inactive))
                 .execute();
@@ -419,7 +452,7 @@ class StaffApiIntegrationTests {
     void putUpdatesNameEmailAndBranchOnly() throws Exception {
         long id = create("staf.uji01", "uji01@contoh.test");
         var longAgo = OffsetDateTime.parse("2020-01-01T00:00:00Z");
-        dsl.execute("update staff_member set created_at = ?::timestamptz, updated_at = ?::timestamptz where id = ?", longAgo, longAgo, id);
+        owner.execute("update staff_member set created_at = ?::timestamptz, updated_at = ?::timestamptz where id = ?", longAgo, longAgo, id);
 
         putAs(HQ, id, """
                         {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "002",
@@ -438,7 +471,7 @@ class StaffApiIntegrationTests {
                 .andExpect(jsonPath("$.branchCode").value("002"))
                 .andExpect(jsonPath("$.status").value("ACTIVE"));
 
-        var timestamps = dsl.fetchSingle("select created_at, updated_at from staff_member where id = ?", id);
+        var timestamps = owner.fetchSingle("select created_at, updated_at from staff_member where id = ?", id);
         assertThat(timestamps.get(0, OffsetDateTime.class)).isEqualTo(longAgo);
         assertThat(timestamps.get(1, OffsetDateTime.class)).isAfter(longAgo);
     }
@@ -510,8 +543,133 @@ class StaffApiIntegrationTests {
     @Test
     void tokensForAnotherAudienceAreRejected() throws Exception {
         // Sanity check of the test decoder, which mirrors production's cbs-api audience rule.
-        mvc.perform(get("/api/users").header("Authorization", TOKENS.bearerForAudience("other-api", "hq.uji", "002", "hq")))
+        mvc.perform(get("/api/users").header("Authorization", TOKENS.bearerForAudience("other-api", TENANT_A, "ujia.hq", "002", "hq")))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void platformOperatorsAreForbiddenAndSeeNothing() throws Exception {
+        long id = create("staf.uji01", "uji01@contoh.test");
+        var operator = TOKENS.platformOperatorBearer("platform.op1");
+
+        mvc.perform(get("/api/users").header("Authorization", operator)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/users/{id}", id).header("Authorization", operator)).andExpect(status().isForbidden());
+        postAs(operator, body("staf.uji02", "Staf Uji", "uji02@contoh.test", "001")).andExpect(status().isForbidden());
+        putAs(operator, id, changes("Nama Baru", "uji01@contoh.test", "001")).andExpect(status().isForbidden());
+
+        assertThat(staffCount()).isOne();
+        assertThat(events.stream(AuditableAction.class)).extracting(AuditableAction::action)
+                .containsExactly("STAFF_MEMBER_CREATED");
+    }
+
+    @Test
+    void tokensWithoutATenantAreUnauthorized() throws Exception {
+        var noTenant = TOKENS.bearer(null, "ujia.hq", "002", "hq");
+
+        mvc.perform(get("/api/users").header("Authorization", noTenant)).andExpect(status().isUnauthorized());
+        postAs(noTenant, body("staf.uji01", "Staf Uji", "uji01@contoh.test", "001")).andExpect(status().isUnauthorized());
+        assertThat(staffCount(TENANT_A) + staffCount(TENANT_B)).isZero();
+    }
+
+    // Tenancy (issue #11): tenant B can neither read nor write tenant A's staff
+
+    @Test
+    void anotherTenantsHqCannotSeeTheMember() throws Exception {
+        long id = create("staf.uji01", "uji01@contoh.test");
+
+        mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ_B))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/users").header("Authorization", HQ_B))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").value(empty()))
+                .andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    void anotherTenantsHqCannotUpdateTheMember() throws Exception {
+        long id = create("staf.uji01", "uji01@contoh.test");
+
+        putAs(HQ_B, id, changes("Diambil Alih", "diambil@contoh.test", "001"))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
+                .andExpect(jsonPath("$.fullName").value("Staf Uji"))
+                .andExpect(jsonPath("$.email").value("uji01@contoh.test"));
+        assertThat(owner.fetchValue("select tenant_id from staff_member where id = ?", id)).isEqualTo(TENANT_A);
+    }
+
+    /** Row-level security on staff_member itself, below the API: tenant B's transactions cannot touch A's rows. */
+    @Test
+    void anotherTenantCannotWriteTheMembersRows() {
+        insertRow(TENANT_A, "staf.uji01", "uji01@contoh.test");
+        insertRow(TENANT_B, "staf.uji02", "uji02@contoh.test");
+        var staffB = TestStaff.staff(TENANT_B, "ujib.hq", "001", StaffRole.HQ);
+
+        assertThatThrownBy(() -> TestStaff.runAs(staffB, () -> tx.execute(s -> dsl.execute(
+                        "insert into staff_member (tenant_id, username, full_name, email, branch_code, status, created_at, updated_at)"
+                                + " values ('ujia', 'staf.palsu', 'Palsu', 'palsu@contoh.test', '001', 'ACTIVE', now(), now())"))))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause().hasMessageContaining("row-level security");
+        assertThatThrownBy(() -> TestStaff.runAs(staffB, () -> tx.execute(s -> dsl.execute(
+                        "update staff_member set tenant_id = 'ujia' where username = 'staf.uji02'"))))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause().hasMessageContaining("row-level security");
+        int updated = TestStaff.callAs(staffB, () -> tx.execute(s -> dsl.execute(
+                "update staff_member set full_name = 'Diambil' where tenant_id = 'ujia'")));
+        int deleted = TestStaff.callAs(staffB, () -> tx.execute(s -> dsl.execute(
+                "delete from staff_member where tenant_id = 'ujia'")));
+
+        assertThat(updated).isZero();
+        assertThat(deleted).isZero();
+        assertThat(staffCount(TENANT_A)).isOne();
+        assertThat(owner.fetchValue("select full_name from staff_member where tenant_id = 'ujia'")).isEqualTo("Staf Uji");
+        assertThat(owner.fetchValue("select tenant_id from staff_member where username = 'staf.uji02'")).isEqualTo(TENANT_B);
+    }
+
+    @Test
+    void membersAreCreatedInTheCallersTenantWhateverTheBodySays() throws Exception {
+        var result = postAs(HQ, """
+                        {"username": "staf.uji01", "fullName": "Staf Uji", "email": "uji01@contoh.test",
+                         "branchCode": "001", "tenantId": "ujib", "tenant_id": "ujib", "tenant": "ujib"}""")
+                .andExpect(status().isCreated())
+                .andReturn();
+        long id = ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
+
+        assertThat(owner.fetchValue("select tenant_id from staff_member where id = ?", id)).isEqualTo(TENANT_A);
+        assertThat(staffCount(TENANT_B)).isZero();
+    }
+
+    @Test
+    void usernamesAndEmailsAreUniquePerTenantOnly() throws Exception {
+        long a = create("staf.uji01", "uji01@contoh.test");
+        long b = createAs(HQ_B, "staf.uji01", "uji01@contoh.test");
+
+        assertThat(b).isNotEqualTo(a);
+        mvc.perform(get("/api/users").header("Authorization", HQ_B))
+                .andExpect(jsonPath("$.content[*].id").value(contains((int) b)));
+        postAs(HQ_B, body("staf.uji01", "Staf Uji", "lain@contoh.test", "001"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errors.username").exists());
+    }
+
+    @Test
+    void branchCodesAreCheckedAgainstTheCallersTenant() throws Exception {
+        // Branch 002 exists only in tenant A.
+        postAs(HQ_B, body("staf.uji01", "Staf Uji", "uji01@contoh.test", "002"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.branchCode").exists());
+        assertThat(staffCount(TENANT_B)).isZero();
+    }
+
+    @Test
+    void theAuditUsesTheCallersTenantAndBusinessDate() throws Exception {
+        createAs(HQ_B, "staf.uji01", "uji01@contoh.test");
+
+        assertThat(events.stream(AuditableAction.class)).singleElement().satisfies(a -> {
+            assertThat(a.tenantId()).isEqualTo(TENANT_B);
+            assertThat(a.username()).isEqualTo("ujib.hq");
+            assertThat(a.businessDate()).isEqualTo(BUSINESS_DATE_B);
+        });
     }
 
     // Audit (CLAUDE.md: every action, with user, branch, business date, timestamp)
@@ -532,7 +690,8 @@ class StaffApiIntegrationTests {
                 .containsExactly(String.valueOf(id), String.valueOf(id), String.valueOf(id), null);
         assertThat(audited).allSatisfy(a -> {
             assertThat(a.subjectType()).isEqualTo("STAFF_MEMBER");
-            assertThat(a.username()).isEqualTo("hq.uji");
+            assertThat(a.tenantId()).isEqualTo(TENANT_A);
+            assertThat(a.username()).isEqualTo("ujia.hq");
             assertThat(a.branchCode()).isEqualTo("002");
             assertThat(a.businessDate()).isEqualTo(BUSINESS_DATE);
             assertThat(a.occurredAt()).isBetween(before, after);

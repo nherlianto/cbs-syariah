@@ -28,7 +28,7 @@ class StaffDirectoryTests {
     static final LocalDate BUSINESS_DATE = LocalDate.of(2026, 11, 18);
     static final Instant NOW = Instant.parse("2026-11-20T03:00:00Z");
     // The actor's branch differs from the members' branch (001), so auditing the wrong branch fails.
-    static final StaffUser HQ_ADMIN = new StaffUser("hq.uji", "HQ Uji", "002", Set.of(StaffRole.HQ));
+    static final StaffUser HQ_ADMIN = new StaffUser("hq.uji", "HQ Uji", "ujia", "002", Set.of(StaffRole.HQ));
 
     InMemoryStaffMembers repository;
     List<Object> events;
@@ -69,7 +69,7 @@ class StaffDirectoryTests {
         long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
 
         assertThat(events).containsExactly(new AuditableAction(
-                "STAFF_MEMBER_CREATED", "STAFF_MEMBER", String.valueOf(id), "hq.uji", "002", BUSINESS_DATE, NOW));
+                "STAFF_MEMBER_CREATED", "STAFF_MEMBER", String.valueOf(id), "ujia", "hq.uji", "002", BUSINESS_DATE, NOW));
     }
 
     // AC2

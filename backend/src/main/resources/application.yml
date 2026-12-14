@@ -1,10 +1,15 @@
 spring:
   application:
     name: cbs-syariah
+  # The application connects as a role that owns no tables, so row-level security always applies
+  # to it; Flyway migrates as the owner (ADR 0008). Dev values are in application-dev.yml.
   datasource:
-    url: ${CBS_DB_URL:jdbc:postgresql://localhost:15432/cbs}
-    username: ${CBS_DB_USER:cbs}
-    password: ${CBS_DB_PASSWORD:cbs}
+    url: ${CBS_DB_URL}
+    username: ${CBS_DB_USER}
+    password: ${CBS_DB_PASSWORD}
+  flyway:
+    user: ${CBS_DB_OWNER_USER}
+    password: ${CBS_DB_OWNER_PASSWORD}
   jooq:
     sql-dialect: postgres
   security:

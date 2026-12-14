@@ -16,7 +16,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
 /**
  * Signs Keycloak-shaped access tokens with a throwaway key. A copy of the security module's
- * test helper, which is package-private there; the auth module is out of scope for issue #2.
+ * test helper, which is package-private there.
  */
 final class StaffTokens {
 
@@ -42,15 +42,28 @@ final class StaffTokens {
         }
     }
 
-    /** A bearer header value for a synthetic staff member at {@code branch} with the given realm roles. */
-    String bearer(String username, String branch, String... realmRoles) {
-        return bearerForAudience("cbs-api", username, branch, realmRoles);
+    /** A bearer header value for a synthetic staff member of {@code tenant} at {@code branch} with the given realm roles. */
+    String bearer(String tenant, String username, String branch, String... realmRoles) {
+        return bearerForAudience("cbs-api", tenant, username, branch, realmRoles);
     }
 
-    /** Like {@link #bearer} but issued for another audience. */
-    String bearerForAudience(String audience, String username, String branch, String... realmRoles) {
+    /** Like {@link #bearer} but issued for another audience. A {@code null} tenant leaves the claim out. */
+    String bearerForAudience(String audience, String tenant, String username, String branch, String... realmRoles) {
+        var claims = claims(audience, username, realmRoles).claim("branch", branch);
+        if (tenant != null) {
+            claims.claim("tenant", tenant);
+        }
+        return sign(claims.build());
+    }
+
+    /** A Platform Operator: the platform_operator role and no tenant or branch claim. */
+    String platformOperatorBearer(String username) {
+        return sign(claims("cbs-api", username, "platform_operator").build());
+    }
+
+    private static JwtClaimsSet.Builder claims(String audience, String username, String... realmRoles) {
         var now = Instant.now();
-        var claims = JwtClaimsSet.builder()
+        return JwtClaimsSet.builder()
                 .issuer(ISSUER)
                 .subject("00000000-0000-0000-0000-" + String.format("%012d", Math.abs(username.hashCode())))
                 .audience(List.of(audience))
@@ -58,9 +71,10 @@ final class StaffTokens {
                 .expiresAt(now.plusSeconds(300))
                 .claim("preferred_username", username)
                 .claim("name", "Staf Uji")
-                .claim("branch", branch)
-                .claim("realm_access", Map.of("roles", List.of(realmRoles)))
-                .build();
+                .claim("realm_access", Map.of("roles", List.of(realmRoles)));
+    }
+
+    private String sign(JwtClaimsSet claims) {
         var header = JwsHeader.with(SignatureAlgorithm.RS256).keyId("test").build();
         return "Bearer " + encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }

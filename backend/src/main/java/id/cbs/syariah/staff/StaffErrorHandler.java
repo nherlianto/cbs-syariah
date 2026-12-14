@@ -45,7 +45,7 @@ class StaffErrorHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * The field whose unique constraint (V3__staff_member.sql) was violated. The driver's message is
+     * The field whose unique constraint (V4__tenancy.sql) was violated. The driver's message is
      * only inspected here, never returned, because it includes the duplicate value.
      */
     static Optional<String> duplicateField(Throwable e) {

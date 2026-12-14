@@ -26,7 +26,7 @@
       },
       {
         "name": "hq",
-        "description": "Cross-branch access"
+        "description": "Cross-branch access within the user's tenant"
       },
       {
         "name": "accounting",
@@ -35,6 +35,10 @@
       {
         "name": "dps",
         "description": "Records DPS approvals of products and sharia parameters"
+      },
+      {
+        "name": "platform_operator",
+        "description": "Onboards tenants and runs the platform; belongs to no tenant and never sees customer data"
       }
     ]
   },
@@ -45,7 +49,7 @@
         "subComponents": {},
         "config": {
           "kc.user.profile.config": [
-            "{\"unmanagedAttributePolicy\": \"ADMIN_VIEW\", \"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}, {\"name\": \"email\", \"displayName\": \"${email}\", \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}, {\"name\": \"branch\", \"displayName\": \"Branch code\", \"required\": {\"roles\": [\"admin\"]}, \"validations\": {\"pattern\": {\"pattern\": \"^[0-9]{3}$\", \"error-message\": \"Branch code is three digits\"}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}], \"groups\": []}"
+            "{\"unmanagedAttributePolicy\": \"ADMIN_VIEW\", \"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}, {\"name\": \"email\", \"displayName\": \"${email}\", \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}, {\"name\": \"tenant\", \"displayName\": \"Tenant\", \"validations\": {\"pattern\": {\"pattern\": \"^[a-z][a-z0-9]{1,31}$\", \"error-message\": \"Tenant id is 2-32 lower-case letters and digits, starting with a letter\"}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}, {\"name\": \"branch\", \"displayName\": \"Branch code\", \"validations\": {\"pattern\": {\"pattern\": \"^[0-9]{3}$\", \"error-message\": \"Branch code is three digits\"}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}], \"groups\": []}"
           ]
         }
       }
@@ -68,6 +72,22 @@
         "post.logout.redirect.uris": "http://localhost:5173/*"
       },
       "protocolMappers": [
+        {
+          "name": "tenant",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "tenant",
+            "claim.name": "tenant",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true",
+            "multivalued": "false"
+          }
+        },
         {
           "name": "branch",
           "protocol": "openid-connect",
@@ -101,50 +121,102 @@
   ],
   "users": [
     {
-      "username": "teller1",
+      "username": "bprsa.hq1",
       "enabled": true,
-      "firstName": "Dev",
-      "lastName": "Teller",
-      "email": "teller1@example.invalid",
+      "firstName": "Dev HQ Satu",
+      "lastName": "A",
+      "email": "bprsa.hq1@example.invalid",
       "emailVerified": true,
-      "credentials": [
-        {
-          "type": "password",
-          "value": "teller1",
-          "temporary": false
-        }
-      ],
-      "realmRoles": [
-        "teller"
-      ],
-      "attributes": {
-        "branch": [
-          "001"
-        ]
-      }
+      "credentials": [{"type": "password", "value": "bprsa.hq1", "temporary": false}],
+      "realmRoles": ["hq"],
+      "attributes": {"tenant": ["bprsa"], "branch": ["001"]}
     },
     {
-      "username": "spv1",
+      "username": "bprsa.hq2",
       "enabled": true,
-      "firstName": "Dev",
-      "lastName": "Supervisor",
-      "email": "spv1@example.invalid",
+      "firstName": "Dev HQ Dua",
+      "lastName": "A",
+      "email": "bprsa.hq2@example.invalid",
       "emailVerified": true,
-      "credentials": [
-        {
-          "type": "password",
-          "value": "spv1",
-          "temporary": false
-        }
-      ],
-      "realmRoles": [
-        "supervisor"
-      ],
-      "attributes": {
-        "branch": [
-          "001"
-        ]
-      }
+      "credentials": [{"type": "password", "value": "bprsa.hq2", "temporary": false}],
+      "realmRoles": ["hq"],
+      "attributes": {"tenant": ["bprsa"], "branch": ["001"]}
+    },
+    {
+      "username": "bprsa.teller1",
+      "enabled": true,
+      "firstName": "Dev Teller",
+      "lastName": "A",
+      "email": "bprsa.teller1@example.invalid",
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "bprsa.teller1", "temporary": false}],
+      "realmRoles": ["teller"],
+      "attributes": {"tenant": ["bprsa"], "branch": ["002"]}
+    },
+    {
+      "username": "bprsa.spv1",
+      "enabled": true,
+      "firstName": "Dev Supervisor",
+      "lastName": "A",
+      "email": "bprsa.spv1@example.invalid",
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "bprsa.spv1", "temporary": false}],
+      "realmRoles": ["supervisor"],
+      "attributes": {"tenant": ["bprsa"], "branch": ["002"]}
+    },
+    {
+      "username": "bprsb.hq1",
+      "enabled": true,
+      "firstName": "Dev HQ Satu",
+      "lastName": "B",
+      "email": "bprsb.hq1@example.invalid",
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "bprsb.hq1", "temporary": false}],
+      "realmRoles": ["hq"],
+      "attributes": {"tenant": ["bprsb"], "branch": ["001"]}
+    },
+    {
+      "username": "bprsb.hq2",
+      "enabled": true,
+      "firstName": "Dev HQ Dua",
+      "lastName": "B",
+      "email": "bprsb.hq2@example.invalid",
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "bprsb.hq2", "temporary": false}],
+      "realmRoles": ["hq"],
+      "attributes": {"tenant": ["bprsb"], "branch": ["001"]}
+    },
+    {
+      "username": "bprsb.teller1",
+      "enabled": true,
+      "firstName": "Dev Teller",
+      "lastName": "B",
+      "email": "bprsb.teller1@example.invalid",
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "bprsb.teller1", "temporary": false}],
+      "realmRoles": ["teller"],
+      "attributes": {"tenant": ["bprsb"], "branch": ["002"]}
+    },
+    {
+      "username": "bprsb.spv1",
+      "enabled": true,
+      "firstName": "Dev Supervisor",
+      "lastName": "B",
+      "email": "bprsb.spv1@example.invalid",
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "bprsb.spv1", "temporary": false}],
+      "realmRoles": ["supervisor"],
+      "attributes": {"tenant": ["bprsb"], "branch": ["002"]}
+    },
+    {
+      "username": "platform.op1",
+      "enabled": true,
+      "firstName": "Dev Platform",
+      "lastName": "Operator",
+      "email": "platform.op1@example.invalid",
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "platform.op1", "temporary": false}],
+      "realmRoles": ["platform_operator"]
     }
   ]
 }

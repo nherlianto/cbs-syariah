@@ -10,7 +10,13 @@ public enum StaffRole {
     BACKOFFICE,
     HQ,
     ACCOUNTING,
-    DPS;
+    DPS,
+    /**
+     * Onboards tenants and runs the platform (ADR 0008). Belongs to no tenant, so it is never held
+     * by a {@link StaffUser}: its tokens become a {@link PlatformOperator} and reach only
+     * {@code /api/platform/**}.
+     */
+    PLATFORM_OPERATOR;
 
     /** The Spring Security authority for this role, e.g. {@code ROLE_TELLER}. */
     public String authority() {

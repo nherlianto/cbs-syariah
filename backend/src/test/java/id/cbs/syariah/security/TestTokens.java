@@ -20,6 +20,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 final class TestTokens {
 
     static final String ISSUER = "http://keycloak.test/realms/cbs";
+    static final String TENANT = "ujia";
 
     private final RSAKey key;
     private final NimbusJwtEncoder encoder;
@@ -41,7 +42,7 @@ final class TestTokens {
         }
     }
 
-    /** A token for {@code teller1} at branch 001, adjusted by {@code customizer}. */
+    /** A token for {@code teller1} of tenant {@value #TENANT} at branch 001, adjusted by {@code customizer}. */
     String token(Consumer<JwtClaimsSet.Builder> customizer) {
         var now = Instant.now();
         var claims = JwtClaimsSet.builder()
@@ -52,6 +53,7 @@ final class TestTokens {
                 .expiresAt(now.plusSeconds(300))
                 .claim("preferred_username", "teller1")
                 .claim("name", "Dev Teller")
+                .claim("tenant", TENANT)
                 .claim("branch", "001")
                 .claim("realm_access", Map.of("roles", List.of("teller", "default-roles-cbs")));
         customizer.accept(claims);
@@ -59,7 +61,24 @@ final class TestTokens {
         return encoder.encode(JwtEncoderParameters.from(header, claims.build())).getTokenValue();
     }
 
+    /** A Platform Operator's token: the platform_operator role and no tenant or branch claim. */
+    String platformOperatorToken(Consumer<JwtClaimsSet.Builder> customizer) {
+        return token(c -> {
+            c.claim("preferred_username", "platform.op1").claim("name", "Platform Op");
+            c.claims(m -> {
+                m.remove("tenant");
+                m.remove("branch");
+            });
+            c.claim("realm_access", Map.of("roles", List.of("platform_operator", "default-roles-cbs")));
+            customizer.accept(c);
+        });
+    }
+
     Jwt jwt(Consumer<JwtClaimsSet.Builder> customizer) {
         return decoder().decode(token(customizer));
+    }
+
+    Jwt platformOperatorJwt(Consumer<JwtClaimsSet.Builder> customizer) {
+        return decoder().decode(platformOperatorToken(customizer));
     }
 }

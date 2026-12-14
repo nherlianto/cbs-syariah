@@ -10,6 +10,8 @@ services:
       - "15432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # Creates the cbs_app login role the backend connects as; Flyway migrates as cbs.
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.4

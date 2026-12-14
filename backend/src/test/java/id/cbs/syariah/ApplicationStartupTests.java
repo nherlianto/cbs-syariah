@@ -2,29 +2,29 @@ package id.cbs.syariah;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import org.jooq.DSLContext;
+import java.util.List;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
+/** Its own database, so no other test's data can hide or fake what the migrations created. */
 @SpringBootTest
-@Testcontainers
 class ApplicationStartupTests {
 
-    @Container
-    @ServiceConnection
-    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+    static final TestDatabase DATABASE = new TestDatabase();
 
-    @Autowired
-    DSLContext dsl;
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        DATABASE.register(registry);
+    }
 
+    /** Tenants, their branches and business dates are created at onboarding (or by the dev seed), not by migrations. */
     @Test
-    void migrationsCreateExactlyOneBusinessDate() {
-        assertThat(dsl.fetchCount(DSL.table("business_date"))).isEqualTo(1);
+    void migrationsCreateNoTenantData() {
+        for (var table : List.of("business_date", "branch", "staff_member")) {
+            assertThat(DATABASE.owner().fetchCount(DSL.table(table))).as(table).isZero();
+        }
     }
 }

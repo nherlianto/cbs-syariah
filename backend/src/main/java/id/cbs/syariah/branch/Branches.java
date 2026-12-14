@@ -1,9 +1,9 @@
 package id.cbs.syariah.branch;
 
-/** Lookup of the bank's branches. */
+/** Lookup of the current tenant's branches. */
 @FunctionalInterface
 public interface Branches {
 
-    /** Whether a branch with this code exists. */
+    /** Whether the current tenant has a branch with this code; never true without a tenant. */
     boolean exists(String branchCode);
 }
