@@ -1,5 +1,7 @@
 package id.cbs.syariah.security;
 
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.InitializingBean;
@@ -11,9 +13,17 @@ import org.springframework.stereotype.Component;
  * schema, whether directly or through a role it is a member of. Postgres applies forced
  * policies to owners but never to superusers or BYPASSRLS roles, so such a misconfiguration would
  * silently open every tenant's rows to every other.
+ *
+ * <p>It also refuses a login that is neither {@value #APPLICATION_ROLE} nor a member of it. The
+ * migrations grant table access to {@value #APPLICATION_ROLE}; each environment logs in as that role
+ * or as its own login granted membership in it ({@code grant cbs_app to <login>}). Any other login
+ * would start and then fail every query with "permission denied".
  */
 @Component
 class DatabaseRoleCheck implements InitializingBean {
+
+    /** The role the migrations grant table access to. */
+    static final String APPLICATION_ROLE = "cbs_app";
 
     private final DataSource dataSource;
 
@@ -37,8 +47,12 @@ class DatabaseRoleCheck implements InitializingBean {
                                        where n.nspname not in ('pg_catalog', 'information_schema')
                                          and pg_has_role(current_user, p.proowner, 'MEMBER')) as owns_functions,
                                exists (select from pg_namespace n where n.nspname = 'public'
-                                       and pg_has_role(current_user, n.nspowner, 'MEMBER')) as owns_schema""");
-                var result = statement.executeQuery()) {
+                                       and pg_has_role(current_user, n.nspowner, 'MEMBER')) as owns_schema,
+                               -- USAGE, not MEMBER: the login must hold the role's grants without SET ROLE,
+                               -- which a NOINHERIT member does not.
+                               exists (select from pg_roles r where r.rolname = ?
+                                       and pg_has_role(current_user, r.oid, 'USAGE')) as has_grants""");
+                var result = query(statement)) {
             result.next();
             if (result.getBoolean("bypasses") || result.getBoolean("owns_relations")
                     || result.getBoolean("owns_functions") || result.getBoolean("owns_schema")) {
@@ -46,6 +60,16 @@ class DatabaseRoleCheck implements InitializingBean {
                         + ", which is a superuser, bypasses row-level security, or owns tables; connect as a role"
                         + " that owns no tables (spring.datasource.username) and migrate as the owner (spring.flyway.user)");
             }
+            if (!result.getBoolean("has_grants")) {
+                throw new IllegalStateException("The application connects to the database as " + result.getString(1)
+                        + ", which is not " + APPLICATION_ROLE + " or a member of it, so it has no access to the tables;"
+                        + " run: grant " + APPLICATION_ROLE + " to " + result.getString(1));
+            }
         }
+    }
+
+    private static ResultSet query(PreparedStatement statement) throws SQLException {
+        statement.setString(1, APPLICATION_ROLE);
+        return statement.executeQuery();
     }
 }

@@ -6,8 +6,27 @@
 -- which is reset (issue #11). Tenants, their branches and business dates are created at onboarding;
 -- the dev profile seeds two tenants from db/dev.
 
--- The application role. Operations create it with LOGIN and a password before the first migration;
--- creating it here, without login, only makes sure the grants below have a target.
+-- Recreating the tables deletes their rows, so stop unless they hold only what V1 and V2 inserted
+-- (one business date and branch 001). The whole migration then rolls back and nothing is lost.
+do $$
+declare
+    staff_rows  bigint := (select count(*) from staff_member);
+    branch_rows bigint := (select count(*) from branch where (code, name) <> ('001', 'Kantor Pusat'));
+begin
+    if staff_rows > 0 or branch_rows > 0 then
+        raise exception 'V4 (tenancy) would delete % staff_member row(s) and % branch row(s) added since V3. '
+            'These tables have no tenant, so their rows cannot be kept. Back up anything needed, then reset this '
+            'database (locally: docker compose -f infra/docker-compose.yml down -v) and migrate again.',
+            staff_rows, branch_rows;
+    end if;
+end
+$$;
+
+-- The role that holds the application's table grants. Each environment logs in either as cbs_app
+-- itself (created with LOGIN and a password before the first migration, as infra/postgres/init does
+-- locally) or as its own login that is granted membership: grant cbs_app to <login>. The backend
+-- refuses to start otherwise (DatabaseRoleCheck). Creating the role here, without login, only makes
+-- sure the grants below have a target.
 do $$
 begin
     if not exists (select from pg_roles where rolname = 'cbs_app') then

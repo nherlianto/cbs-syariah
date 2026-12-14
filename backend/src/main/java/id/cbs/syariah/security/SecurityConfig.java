@@ -1,5 +1,6 @@
 package id.cbs.syariah.security;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -42,6 +43,11 @@ class SecurityConfig {
     SecurityFilterChain tenantSecurityFilterChain(HttpSecurity http) throws Exception {
         return resourceServer(http, StaffJwtConverter.forTenantEndpoints())
                 .authorizeHttpRequests(auth -> auth
+                        // The container renders an error by dispatching again to /error, which falls under
+                        // this chain even when the failed request was a platform one. The original request
+                        // was already authorized by its own chain, so let the error page through; otherwise
+                        // a Platform Operator's 404 or 400 would turn into a 403.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health/**").permitAll()
                         .anyRequest().access((authentication, context) ->
                                 new AuthorizationDecision(authentication.get() instanceof StaffAuthenticationToken)))

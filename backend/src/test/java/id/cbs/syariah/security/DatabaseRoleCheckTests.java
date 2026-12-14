@@ -7,6 +7,8 @@ import id.cbs.syariah.TestDatabase;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
+import org.jooq.SQLDialect;
+import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +46,7 @@ class DatabaseRoleCheckTests {
         owner.execute("create table " + role + "_owned (id int)");
         owner.execute("alter table " + role + "_owned owner to " + role + "_group");
         owner.execute("grant " + role + "_group to " + role);
+        member(role);
 
         assertThatThrownBy(() -> checkAs(role).afterPropertiesSet())
                 .isInstanceOf(IllegalStateException.class)
@@ -55,10 +58,16 @@ class DatabaseRoleCheckTests {
         owner.execute("create role " + role + "_group nologin bypassrls");
         owner.execute("create role " + role + " login password '" + password + "'");
         owner.execute("grant " + role + "_group to " + role);
+        member(role);
 
         assertThatThrownBy(() -> checkAs(role).afterPropertiesSet())
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(role);
+    }
+
+    /** Makes the login a member of the application role, so a test fails only for the property it is about. */
+    void member(String login) {
+        owner.execute("grant " + TestDatabase.APP_ROLE + " to " + login);
     }
 
     DatabaseRoleCheck checkAs(String username) {
@@ -71,10 +80,26 @@ class DatabaseRoleCheckTests {
     }
 
     @Test
-    void acceptsAPlainLoginRole() {
+    void acceptsALoginThatIsAMemberOfTheApplicationRoleAndCanUseItsGrants() {
         owner.execute("create role " + role + " login password '" + password + "'");
+        owner.execute("grant " + TestDatabase.APP_ROLE + " to " + role);
 
         assertThatCode(() -> checkAs(role).afterPropertiesSet()).doesNotThrowAnyException();
+        // The grants V4 gives the application role reach the login through membership.
+        assertThatCode(() -> DSL.using(TestDatabase.SHARED.dataSource(role, password), SQLDialect.POSTGRES)
+                        .fetchCount(DSL.table("staff_member")))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void refusesALoginThatIsNotAMemberOfTheApplicationRole() {
+        // Such a login has none of the table grants, so every query would fail with "permission denied".
+        owner.execute("create role " + role + " login password '" + password + "'");
+
+        assertThatThrownBy(() -> checkAs(role).afterPropertiesSet())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(role)
+                .hasMessageContaining(TestDatabase.APP_ROLE);
     }
 
     @Test
@@ -89,6 +114,7 @@ class DatabaseRoleCheckTests {
     @Test
     void refusesARoleThatBypassesRowLevelSecurity() {
         owner.execute("create role " + role + " login bypassrls password '" + password + "'");
+        member(role);
 
         assertThatThrownBy(() -> checkAs(role).afterPropertiesSet())
                 .isInstanceOf(IllegalStateException.class)
@@ -100,6 +126,7 @@ class DatabaseRoleCheckTests {
         owner.execute("create role " + role + " login password '" + password + "'");
         owner.execute("create table " + role + "_owned (id int)");
         owner.execute("alter table " + role + "_owned owner to " + role);
+        member(role);
 
         assertThatThrownBy(() -> checkAs(role).afterPropertiesSet())
                 .isInstanceOf(IllegalStateException.class)
