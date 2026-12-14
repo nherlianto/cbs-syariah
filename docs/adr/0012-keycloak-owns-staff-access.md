@@ -4,7 +4,7 @@ What decides a Staff Member's access (their login, realm roles, tenant, branch, 
 
 ## Tenants in one realm
 
-All tenants share one realm (ADR 0008), and Keycloak has no row-level security: the `cbs-api-admin` client can change any tenant's staff. So the CBS checks, before every Admin API call, that the target user's `tenant` attribute is the caller's tenant, and answers as if the user did not exist when it is not. A user's `tenant` and username never change after creation. Usernames are unique across the realm, so each carries its tenant's prefix (e.g. `bprsx.teller1`). A tenant's first two HQ Staff Members are created by the Platform Operator at onboarding, without approval; every later change goes through that tenant's maker-checker.
+All tenants share one realm (ADR 0008), and Keycloak has no row-level security: the `cbs-api-admin` client can change any tenant's staff. So the CBS checks, before every Admin API call, that the target user's `tenant` attribute is the caller's tenant, and answers as if the user did not exist when it is not. A user's `tenant` and username never change after creation. Usernames are unique across the realm, so each carries its tenant's prefix (e.g. `bprsx.teller1`). A tenant's first two HQ Staff Members are created by the Platform Operator at onboarding, without approval; every later change goes through that tenant's maker-checker. Platform Operators belong to no tenant: their tokens carry no `tenant` claim and are accepted only on the platform endpoints, so they never reach tenant data.
 
 ## Considered Options
 
