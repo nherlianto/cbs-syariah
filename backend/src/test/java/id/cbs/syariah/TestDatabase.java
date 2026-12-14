@@ -67,6 +67,11 @@ public final class TestDatabase {
 
     /** Connections as the table owner; see {@link #owner()}. */
     public DataSource ownerDataSource() {
-        return new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+        return dataSource(postgres.getUsername(), postgres.getPassword());
+    }
+
+    /** Connections to this database as any role. */
+    public DataSource dataSource(String username, String password) {
+        return new DriverManagerDataSource(postgres.getJdbcUrl(), username, password);
     }
 }

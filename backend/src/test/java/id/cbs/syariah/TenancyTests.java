@@ -151,7 +151,7 @@ class TenancyTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "UJIA", "u", "uji a", "1uji"})
+    @ValueSource(strings = {"", "UJIA", "u", "uji a", "1uji", "uji-a", "uji'a"})
     void tenantIdsMustBeWellFormed(String tenantId) {
         assertThatThrownBy(() -> owner.execute("insert into branch (tenant_id, code, name) values (?, '009', 'X')", tenantId))
                 .isInstanceOf(IntegrityConstraintViolationException.class)
@@ -159,9 +159,11 @@ class TenancyTests {
     }
 
     @Test
-    void tenantIdsAreAtMostThirtyTwoCharacters() {
-        owner.execute("insert into branch (tenant_id, code, name) values (?, '009', 'X')", "a".repeat(32));
-        owner.execute("delete from branch where tenant_id = ?", "a".repeat(32));
+    void tenantIdsAreTwoToThirtyTwoCharacters() {
+        for (var shortest : List.of("ua", "a".repeat(32))) {
+            owner.execute("insert into branch (tenant_id, code, name) values (?, '009', 'X')", shortest);
+            owner.execute("delete from branch where tenant_id = ?", shortest);
+        }
 
         assertThatThrownBy(() -> owner.execute("insert into branch (tenant_id, code, name) values (?, '009', 'X')", "a".repeat(33)))
                 .isInstanceOf(org.jooq.exception.DataAccessException.class)
@@ -213,16 +215,26 @@ class TenancyTests {
         var accessible = owner.fetch("""
                 select c.relname as table_name, c.relrowsecurity, c.relforcerowsecurity,
                        exists (select from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id'
-                               and not a.attisdropped) as has_tenant_id
+                               and not a.attisdropped) as has_tenant_id,
+                       (select array_agg(p.polname || ':' || pg_get_expr(p.polqual, p.polrelid) || ':'
+                                         || pg_get_expr(p.polwithcheck, p.polrelid))
+                        from pg_policy p where p.polrelid = c.oid) as policies
                 from pg_class c join pg_namespace n on n.oid = c.relnamespace
-                where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm')
-                  and has_table_privilege(?, c.oid, 'SELECT, INSERT, UPDATE, DELETE')""", TestDatabase.APP_ROLE);
+                where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_toast%'
+                  and c.relkind in ('r', 'p', 'v', 'm', 'f')
+                  and (has_table_privilege(?, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                       or has_any_column_privilege(?, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'))""",
+                TestDatabase.APP_ROLE, TestDatabase.APP_ROLE);
 
         assertThat(accessible.getValues("table_name", String.class)).containsExactlyInAnyOrderElementsOf(TENANT_TABLES);
         assertThat(accessible).allSatisfy(t -> {
-            assertThat(t.get("has_tenant_id", Boolean.class)).as("%s has tenant_id", t.get("table_name")).isTrue();
-            assertThat(t.get("relrowsecurity", Boolean.class)).as("%s RLS", t.get("table_name")).isTrue();
-            assertThat(t.get("relforcerowsecurity", Boolean.class)).as("%s forced RLS", t.get("table_name")).isTrue();
+            var table = t.get("table_name");
+            assertThat(t.get("has_tenant_id", Boolean.class)).as("%s has tenant_id", table).isTrue();
+            assertThat(t.get("relrowsecurity", Boolean.class)).as("%s RLS", table).isTrue();
+            assertThat(t.get("relforcerowsecurity", Boolean.class)).as("%s forced RLS", table).isTrue();
+            // Policies are permissive, so any extra one would widen access: exactly the tenant check, both ways.
+            assertThat(t.get("policies", String[].class)).as("%s policies", table).containsExactly(
+                    "tenant_isolation:((tenant_id)::text = (current_tenant_id())::text):((tenant_id)::text = (current_tenant_id())::text)");
         });
     }
 
