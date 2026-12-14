@@ -12,14 +12,21 @@ jobs:
       issues: write         # comment progress on the issue
       id-token: write       # claude-code-action's OIDC token exchange
       actions: read         # read CI results while fixing findings
-    timeout-minutes: 30
+    timeout-minutes: 60
     concurrency: factory-${{ github.event.issue.number }}
     steps:
       - uses: actions/checkout@v4
+      # The build needs JDK 21 (Gradle toolchain) and Docker for Testcontainers;
+      # ubuntu-latest provides Docker.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
       - uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: "Implement issue #${{ github.event.issue.number }}.
             Follow CLAUDE.md. Tests first. Run the reviewer
             subagents, fix findings, then open a PR."
-          claude_args: "--max-turns 40"
+          claude_args: "--max-turns 100"
