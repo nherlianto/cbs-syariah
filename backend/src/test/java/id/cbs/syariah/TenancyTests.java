@@ -151,11 +151,21 @@ class TenancyTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "UJIA", "u", "uji a"})
+    @ValueSource(strings = {"", "UJIA", "u", "uji a", "1uji"})
     void tenantIdsMustBeWellFormed(String tenantId) {
         assertThatThrownBy(() -> owner.execute("insert into branch (tenant_id, code, name) values (?, '009', 'X')", tenantId))
                 .isInstanceOf(IntegrityConstraintViolationException.class)
                 .hasMessageContaining("branch_tenant_id_check");
+    }
+
+    @Test
+    void tenantIdsAreAtMostThirtyTwoCharacters() {
+        owner.execute("insert into branch (tenant_id, code, name) values (?, '009', 'X')", "a".repeat(32));
+        owner.execute("delete from branch where tenant_id = ?", "a".repeat(32));
+
+        assertThatThrownBy(() -> owner.execute("insert into branch (tenant_id, code, name) values (?, '009', 'X')", "a".repeat(33)))
+                .isInstanceOf(org.jooq.exception.DataAccessException.class)
+                .hasMessageContaining("character varying(32)");
     }
 
     // AC3: SET LOCAL app.tenant_id from the token's tenant
@@ -173,12 +183,13 @@ class TenancyTests {
 
     @Test
     void theTenantIsSetLocallySoItEndsWithTheTransaction() {
-        callAs(STAFF_A, () -> tx.execute(s -> dsl.fetchCount(org.jooq.impl.DSL.table("branch"))));
+        Object pidInTransaction = callAs(STAFF_A, () -> tx.execute(s -> dsl.fetchValue("select pg_backend_pid()")));
 
-        // Outside a transaction nothing resets the setting, and Hikari hands this thread back the
-        // connection it just used, so a session-level SET would still be visible here.
-        Map<String, Object> after = dsl.fetchSingle(
-                "select coalesce(current_setting('app.tenant_id', true), '') as tenant, (select count(*) from branch) as branches").intoMap();
+        // Outside a transaction nothing resets the setting, so on the same connection a session-level
+        // SET would still be visible here.
+        Map<String, Object> after = dsl.fetchSingle("select pg_backend_pid() as pid,"
+                + " coalesce(current_setting('app.tenant_id', true), '') as tenant, (select count(*) from branch) as branches").intoMap();
+        assertThat(after.get("pid")).as("same pooled connection").isEqualTo(pidInTransaction);
         assertThat(after).containsEntry("tenant", "").containsEntry("branches", 0L);
     }
 
@@ -187,11 +198,32 @@ class TenancyTests {
         assertThat(TENANT_TABLES.stream().map(this::countInTransaction).toList()).containsExactly(0, 0, 0);
     }
 
+    /** A repository method that forgot @Transactional sees nothing, even for a logged-in staff member. */
     @Test
-    void statementsOutsideATransactionSeeNoRows() {
-        for (var table : TENANT_TABLES) {
-            assertThat(dsl.fetchCount(org.jooq.impl.DSL.table(table))).as(table).isZero();
-        }
+    void statementsOutsideATransactionSeeNoRowsEvenForAuthenticatedStaff() {
+        List<Integer> counts = callAs(STAFF_A, () -> TENANT_TABLES.stream()
+                .map(table -> dsl.fetchCount(org.jooq.impl.DSL.table(table)))
+                .toList());
+        assertThat(counts).containsExactly(0, 0, 0);
+    }
+
+    /** ADR 0008: every table the application can touch is tenant-scoped, so a new one cannot slip through. */
+    @Test
+    void everyTableTheApplicationCanAccessIsTenantScoped() {
+        var accessible = owner.fetch("""
+                select c.relname as table_name, c.relrowsecurity, c.relforcerowsecurity,
+                       exists (select from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id'
+                               and not a.attisdropped) as has_tenant_id
+                from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm')
+                  and has_table_privilege(?, c.oid, 'SELECT, INSERT, UPDATE, DELETE')""", TestDatabase.APP_ROLE);
+
+        assertThat(accessible.getValues("table_name", String.class)).containsExactlyInAnyOrderElementsOf(TENANT_TABLES);
+        assertThat(accessible).allSatisfy(t -> {
+            assertThat(t.get("has_tenant_id", Boolean.class)).as("%s has tenant_id", t.get("table_name")).isTrue();
+            assertThat(t.get("relrowsecurity", Boolean.class)).as("%s RLS", t.get("table_name")).isTrue();
+            assertThat(t.get("relforcerowsecurity", Boolean.class)).as("%s forced RLS", t.get("table_name")).isTrue();
+        });
     }
 
     @Test

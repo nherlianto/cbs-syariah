@@ -102,10 +102,12 @@ class BranchesTests {
     @Test
     void anotherTenantCannotWriteABranchIntoIt() {
         assertThatThrownBy(() -> writeAs(STAFF_B, "insert into branch (tenant_id, code, name) values ('ujia', '003', 'Palsu')"))
-                .isInstanceOf(DataAccessException.class);
+                .isInstanceOf(DataAccessException.class)
+                .rootCause().hasMessageContaining("row-level security");
         writeAs(STAFF_B, "insert into branch (code, name) values ('009', 'Cabang B')");
         assertThatThrownBy(() -> writeAs(STAFF_B, "update branch set tenant_id = 'ujia' where code = '009'"))
-                .isInstanceOf(DataAccessException.class);
+                .isInstanceOf(DataAccessException.class)
+                .rootCause().hasMessageContaining("row-level security");
 
         assertThat(callAs(STAFF_A, () -> branches.exists("003"))).isFalse();
         assertThat(callAs(STAFF_A, () -> branches.exists("009"))).isFalse();

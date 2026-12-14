@@ -27,6 +27,8 @@ class StaffUserTests {
     void everyStaffUserBelongsToATenant() {
         assertThatThrownBy(() -> new StaffUser("teller1", "Dev Teller", null, "001", Set.of()))
                 .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new StaffUser("teller1", "Dev Teller", " ", "001", Set.of()))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThat(new StaffUser("teller1", "Dev Teller", "ujia", "001", Set.of()).tenantId()).isEqualTo("ujia");
     }
 

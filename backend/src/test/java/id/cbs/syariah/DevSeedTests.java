@@ -47,6 +47,12 @@ class DevSeedTests {
     @Autowired
     Branches branches;
 
+    @Autowired
+    org.jooq.DSLContext dsl;
+
+    @Autowired
+    org.springframework.transaction.support.TransactionTemplate tx;
+
     record Login(String tenant, String username, String branch, String email, Set<String> roles) {}
 
     static String realm() throws IOException {
@@ -127,7 +133,12 @@ class DevSeedTests {
     void eachTenantHasABusinessDateAndTheBranchesItsStaffWorkAt() throws IOException {
         for (var tenant : TENANTS) {
             var hq = staff(tenant, tenant + ".hq1", "001", StaffRole.HQ);
-            assertThat(callAs(hq, businessDates::today)).as("%s business date", tenant).isNotNull();
+            var seeded = DATABASE.owner().fetchSingle(
+                    "select business_date from business_date where tenant_id = ?", tenant).get(0, java.time.LocalDate.class);
+            assertThat(seeded).as("%s seeded business date", tenant).isNotNull();
+            assertThat(callAs(hq, businessDates::today)).as("%s business date", tenant).isEqualTo(seeded);
+            int ownStaff = callAs(hq, () -> tx.execute(s -> dsl.fetchCount(org.jooq.impl.DSL.table("staff_member"))));
+            assertThat(ownStaff).as("%s sees only its own four staff", tenant).isEqualTo(4);
             for (var login : realmLogins().stream().filter(l -> tenant.equals(l.tenant())).toList()) {
                 assertThat(callAs(hq, () -> branches.exists(login.branch()))).as("%s branch %s", tenant, login.branch()).isTrue();
             }

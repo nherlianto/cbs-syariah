@@ -3,6 +3,7 @@ package id.cbs.syariah;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
@@ -59,10 +60,13 @@ public final class TestDatabase {
      */
     public synchronized DSLContext owner() {
         if (owner == null) {
-            owner = DSL.using(
-                    new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()),
-                    SQLDialect.POSTGRES);
+            owner = DSL.using(ownerDataSource(), SQLDialect.POSTGRES);
         }
         return owner;
+    }
+
+    /** Connections as the table owner; see {@link #owner()}. */
+    public DataSource ownerDataSource() {
+        return new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
     }
 }

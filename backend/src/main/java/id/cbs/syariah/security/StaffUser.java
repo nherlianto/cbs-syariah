@@ -19,6 +19,9 @@ public record StaffUser(String username, String fullName, String tenantId, Strin
         Objects.requireNonNull(username, "username");
         Objects.requireNonNull(tenantId, "tenantId");
         Objects.requireNonNull(branchCode, "branchCode");
+        if (tenantId.isBlank()) {
+            throw new IllegalArgumentException("tenantId must not be blank");
+        }
         roles = Set.copyOf(roles);
         if (roles.contains(StaffRole.PLATFORM_OPERATOR)) {
             throw new IllegalArgumentException("A Platform Operator belongs to no tenant and is not a StaffUser");

@@ -77,6 +77,8 @@ class StaffLoginTests {
     void tokensWithoutABranchAreRejected() throws Exception {
         mvc.perform(get("/api/me").header("Authorization", bearer(TOKENS.token(c -> c.claims(m -> m.remove("branch"))))))
                 .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/me").header("Authorization", bearer(TOKENS.token(c -> c.claim("branch", " ")))))
+                .andExpect(status().isUnauthorized());
     }
 
     // AC1: the tenant claim

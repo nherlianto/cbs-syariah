@@ -9,22 +9,22 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+/** Its own database, so no other test's data can hide or fake what the migrations created. */
 @SpringBootTest
 class ApplicationStartupTests {
 
+    static final TestDatabase DATABASE = new TestDatabase();
+
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
-        TestDatabase.SHARED.register(registry);
+        DATABASE.register(registry);
     }
 
     /** Tenants, their branches and business dates are created at onboarding (or by the dev seed), not by migrations. */
     @Test
     void migrationsCreateNoTenantData() {
-        var owner = TestDatabase.SHARED.owner();
         for (var table : List.of("business_date", "branch", "staff_member")) {
-            assertThat(owner.fetchCount(DSL.table(table), DSL.field("tenant_id").notIn("ujia", "ujib")))
-                    .as(table)
-                    .isZero();
+            assertThat(DATABASE.owner().fetchCount(DSL.table(table))).as(table).isZero();
         }
     }
 }

@@ -34,6 +34,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
@@ -595,6 +596,34 @@ class StaffApiIntegrationTests {
                 .andExpect(jsonPath("$.fullName").value("Staf Uji"))
                 .andExpect(jsonPath("$.email").value("uji01@contoh.test"));
         assertThat(owner.fetchValue("select tenant_id from staff_member where id = ?", id)).isEqualTo(TENANT_A);
+    }
+
+    /** Row-level security on staff_member itself, below the API: tenant B's transactions cannot touch A's rows. */
+    @Test
+    void anotherTenantCannotWriteTheMembersRows() {
+        insertRow(TENANT_A, "staf.uji01", "uji01@contoh.test");
+        insertRow(TENANT_B, "staf.uji02", "uji02@contoh.test");
+        var staffB = TestStaff.staff(TENANT_B, "ujib.hq", "001", StaffRole.HQ);
+
+        assertThatThrownBy(() -> TestStaff.runAs(staffB, () -> tx.execute(s -> dsl.execute(
+                        "insert into staff_member (tenant_id, username, full_name, email, branch_code, status, created_at, updated_at)"
+                                + " values ('ujia', 'staf.palsu', 'Palsu', 'palsu@contoh.test', '001', 'ACTIVE', now(), now())"))))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause().hasMessageContaining("row-level security");
+        assertThatThrownBy(() -> TestStaff.runAs(staffB, () -> tx.execute(s -> dsl.execute(
+                        "update staff_member set tenant_id = 'ujia' where username = 'staf.uji02'"))))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause().hasMessageContaining("row-level security");
+        int updated = TestStaff.callAs(staffB, () -> tx.execute(s -> dsl.execute(
+                "update staff_member set full_name = 'Diambil' where tenant_id = 'ujia'")));
+        int deleted = TestStaff.callAs(staffB, () -> tx.execute(s -> dsl.execute(
+                "delete from staff_member where tenant_id = 'ujia'")));
+
+        assertThat(updated).isZero();
+        assertThat(deleted).isZero();
+        assertThat(staffCount(TENANT_A)).isOne();
+        assertThat(owner.fetchValue("select full_name from staff_member where tenant_id = 'ujia'")).isEqualTo("Staf Uji");
+        assertThat(owner.fetchValue("select tenant_id from staff_member where username = 'staf.uji02'")).isEqualTo(TENANT_B);
     }
 
     @Test
