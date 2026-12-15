@@ -2,6 +2,7 @@ package id.cbs.syariah.staff;
 
 import static id.cbs.syariah.TestKeycloak.attribute;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -10,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import id.cbs.syariah.TestDatabase;
 import id.cbs.syariah.TestKeycloak;
+import id.cbs.syariah.security.StaffRole;
+import id.cbs.syariah.security.TestStaff;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -37,6 +40,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.yaml.snakeyaml.Yaml;
 
 /**
@@ -76,6 +80,12 @@ class KeycloakWriteThroughTests {
 
     @Autowired
     MockMvc mvc;
+
+    @Autowired
+    StaffDirectory directory;
+
+    @Autowired
+    TransactionTemplate tx;
 
     final DSLContext owner = TestDatabase.SHARED.owner();
     final TestKeycloak keycloak = TestKeycloak.SHARED;
@@ -172,8 +182,12 @@ class KeycloakWriteThroughTests {
                 .uri("/clients/{id}/client-secret", clients.get(0).get("id")).retrieve().body(Map.class);
         assertThat(secret).containsEntry("value", keycloak.adminSecret());
 
-        var compose = composeFile();
-        assertThat(service(compose, "keycloak").get("environment").toString()).contains("CBS_API_ADMIN_SECRET");
+        Map<String, Object> environment = (Map<String, Object>) service(composeFile(), "keycloak").get("environment");
+        assertThat((String) environment.get("CBS_API_ADMIN_SECRET")).matches("\\$\\{CBS_API_ADMIN_SECRET(:-[^}]*)?\\}");
+
+        Map<String, Object> application = new Yaml().load(Files.readString(Path.of("src/main/resources/application.yml")));
+        assertThat((String) JsonPath.read(application, "$.cbs.keycloak.admin.client-secret"))
+                .as("no default outside the dev profile").isEqualTo("${CBS_KEYCLOAK_ADMIN_SECRET}");
     }
 
     // AC2: creating a Staff Member creates the Keycloak user
@@ -265,6 +279,7 @@ class KeycloakWriteThroughTests {
         assertThat(user).containsEntry("email", "uji01@contoh.test");
         assertThat(keycloak.canRefresh(refreshToken)).as("sessions untouched").isTrue();
         assertThat(owner.fetchValue("select branch_code from staff_member where id = ?", id)).isEqualTo("001");
+        assertThat(auditRecords("ujia", "STAFF_MEMBER_UPDATED")).isZero();
     }
 
     @Test
@@ -292,6 +307,10 @@ class KeycloakWriteThroughTests {
         var user = keycloak.user("ujia.staf.uji01");
         assertThat(user).containsEntry("email", "uji01@contoh.test");
         assertThat(attribute(user, "tenant")).isEqualTo("ujia");
+        assertThat(attribute(user, "branch")).isEqualTo("001");
+        var row = owner.fetchSingle("select email, branch_code from staff_member where id = ?", id);
+        assertThat(row.intoList()).containsExactly("uji01@contoh.test", "001");
+        assertThat(auditRecords("ujib", "STAFF_MEMBER_UPDATED")).isZero();
     }
 
     @Test
@@ -318,28 +337,109 @@ class KeycloakWriteThroughTests {
     @Test
     void creatingOverAnOrphanedKeycloakUserOfTheSameTenantSetsItsState() throws Exception {
         // Left behind when Keycloak succeeded but the database transaction then failed.
-        var userId = keycloak.createUser("ujia.staf.uji01", "lama@contoh.test", "ujia", "001");
+        var userId = keycloak.createUser("ujia.staf.uji01", "lama@contoh.test", "ujia", "002");
 
         create("staf.uji01", "uji01@contoh.test");
         postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002")).andExpect(status().isConflict());
 
         var user = keycloak.user("ujia.staf.uji01");
         assertThat(user.get("id")).isEqualTo(userId);
-        assertThat(user).containsEntry("email", "uji01@contoh.test");
+        assertThat(user).containsEntry("email", "uji01@contoh.test").containsEntry("firstName", "Staf Uji");
         assertThat(attribute(user, "branch")).isEqualTo("001");
+        assertThat(keycloak.credentials(userId)).isEmpty();
         assertThat(staffCount("ujia")).isOne();
+        assertThat(keycloak.messages()).singleElement().satisfies(message ->
+                assertThat((List<String>) JsonPath.read(message, "$.To[*].Address")).containsExactly("uji01@contoh.test"));
     }
 
     @Test
-    void repeatingAnUpdateLeavesTheSameState() throws Exception {
+    void aLeftoverKeycloakUserWithAPasswordIsNotTakenOver() throws Exception {
+        var userId = keycloak.createUser("ujia.staf.uji01", "lama@contoh.test", "ujia", "001");
+        var refreshToken = keycloak.logIn(userId, "ujia.staf.uji01");
+
+        postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002")).andExpect(status().isConflict());
+
+        assertThat(staffCount("ujia")).isZero();
+        var user = keycloak.user("ujia.staf.uji01");
+        assertThat(user).containsEntry("email", "lama@contoh.test");
+        assertThat(attribute(user, "branch")).isEqualTo("001");
+        assertThat(keycloak.canRefresh(refreshToken)).isTrue();
+        assertThat(keycloak.messages()).isEmpty();
+    }
+
+    @Test
+    void aLeftoverKeycloakUserWithRolesNotAskedForIsNotTakenOver() throws Exception {
+        var userId = keycloak.createUser("ujia.staf.uji01", "lama@contoh.test", "ujia", "001");
+        grantHq(userId);
+
+        postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002")).andExpect(status().isConflict());
+
+        assertThat(staffCount("ujia")).isZero();
+        assertThat(keycloak.user("ujia.staf.uji01")).containsEntry("email", "lama@contoh.test");
+        assertThat(keycloak.messages()).isEmpty();
+    }
+
+    @Test
+    void editingAStaffMemberLeavesADisabledKeycloakUserDisabled() throws Exception {
         long id = create("staf.uji01", "uji01@contoh.test");
+        var userId = (String) keycloak.user("ujia.staf.uji01").get("id");
+        keycloak.setEnabled(userId, false);
+
+        putAs(HQ, id, """
+                {"fullName": "Nama Baru", "email": "uji01@contoh.test", "branchCode": "002"}""")
+                .andExpect(status().isOk());
+
+        var user = keycloak.user("ujia.staf.uji01");
+        assertThat(user).containsEntry("enabled", false).containsEntry("firstName", "Nama Baru");
+        assertThat(attribute(user, "branch")).isEqualTo("002");
+    }
+
+    @Test
+    void repeatingAnUpdateLeavesTheSameStateAndDoesNotEndSessionsAgain() throws Exception {
+        long id = create("staf.uji01", "uji01@contoh.test");
+        var userId = (String) keycloak.user("ujia.staf.uji01").get("id");
         var change = """
-                {"fullName": "Staf Uji", "email": "uji01@contoh.test", "branchCode": "002"}""";
+                {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "002"}""";
 
         putAs(HQ, id, change).andExpect(status().isOk());
+        var refreshToken = keycloak.logIn(userId, "ujia.staf.uji01");
         putAs(HQ, id, change).andExpect(status().isOk());
 
-        assertThat(attribute(keycloak.user("ujia.staf.uji01"), "branch")).isEqualTo("002");
+        var user = keycloak.user("ujia.staf.uji01");
+        assertThat(attribute(user, "branch")).isEqualTo("002");
+        assertThat(user).containsEntry("email", "baru@contoh.test").containsEntry("firstName", "Nama Baru");
+        assertThat(keycloak.sessionCount(userId)).isOne();
+        assertThat(keycloak.canRefresh(refreshToken)).isTrue();
+    }
+
+    @Test
+    void whenTheDatabaseRollsBackAfterKeycloakSucceededTheKeycloakChangeIsUndone() {
+        var staff = TestStaff.staff("ujia", "ujia.hq", "002", StaffRole.HQ);
+        assertThatThrownBy(() -> TestStaff.runAs(staff, () -> tx.executeWithoutResult(s -> {
+            directory.create(new NewStaffMember("staf.uji01", "Staf Uji", "uji01@contoh.test", "001"), staff);
+            assertThat(keycloak.user("ujia.staf.uji01")).as("created inside the transaction").isNotNull();
+            throw new IllegalStateException("gagal setelah Keycloak");
+        }))).isInstanceOf(IllegalStateException.class);
+
+        assertThat(keycloak.user("ujia.staf.uji01")).isNull();
+        assertThat(staffCount("ujia")).isZero();
+    }
+
+    @Test
+    void whenTheDatabaseRollsBackAfterAKeycloakUpdateTheUserIsRestored() throws Exception {
+        long id = create("staf.uji01", "uji01@contoh.test");
+        var staff = TestStaff.staff("ujia", "ujia.hq", "002", StaffRole.HQ);
+
+        assertThatThrownBy(() -> TestStaff.runAs(staff, () -> tx.executeWithoutResult(s -> {
+            directory.update(id, new StaffMemberChanges(null, "Nama Baru", "baru@contoh.test", "002"), staff);
+            assertThat(attribute(keycloak.user("ujia.staf.uji01"), "branch")).isEqualTo("002");
+            throw new IllegalStateException("gagal setelah Keycloak");
+        }))).isInstanceOf(IllegalStateException.class);
+
+        var user = keycloak.user("ujia.staf.uji01");
+        assertThat(attribute(user, "branch")).isEqualTo("001");
+        assertThat(user).containsEntry("email", "uji01@contoh.test").containsEntry("firstName", "Staf Uji");
+        assertThat(owner.fetchValue("select branch_code from staff_member where id = ?", id)).isEqualTo("001");
     }
 
     @Test
@@ -418,12 +518,14 @@ class KeycloakWriteThroughTests {
     void theOnboardingIsAuditedInTheTenantWithThePlatformOperatorAsActor() throws Exception {
         onboard(OPERATOR, "ujic", hqStaff("hq1", "hq2")).andExpect(status().isCreated());
 
-        var audit = owner.fetch("select username, branch_code, business_date::text, action, subject_type,"
+        var audit = owner.fetch("select username, actor_kind, branch_code, business_date::text, action, subject_type,"
                 + " after->>'username', approval_request_id from audit_record where tenant_id = 'ujic' and id > ? order by id",
                 auditBaseline);
         assertThat(audit.map(r -> r.intoList())).containsExactly(
-                java.util.Arrays.asList("platform.op1", null, "2022-03-04", "STAFF_MEMBER_CREATED", "STAFF_MEMBER", "ujic.hq1", null),
-                java.util.Arrays.asList("platform.op1", null, "2022-03-04", "STAFF_MEMBER_CREATED", "STAFF_MEMBER", "ujic.hq2", null));
+                java.util.Arrays.asList("platform.op1", "PLATFORM_OPERATOR", null, "2022-03-04", "STAFF_MEMBER_CREATED",
+                        "STAFF_MEMBER", "ujic.hq1", null),
+                java.util.Arrays.asList("platform.op1", "PLATFORM_OPERATOR", null, "2022-03-04", "STAFF_MEMBER_CREATED",
+                        "STAFF_MEMBER", "ujic.hq2", null));
     }
 
     @Test
@@ -441,14 +543,57 @@ class KeycloakWriteThroughTests {
     @Test
     void onboardingIsRefusedWhenAKeycloakUserOfTheTenantAlreadyHoldsHq() throws Exception {
         var userId = keycloak.createUser("ujic.lama", "lama@contoh.test", "ujic", "001");
-        Map<String, Object> hq = keycloak.admin().get().uri("/roles/hq").retrieve().body(Map.class);
-        keycloak.admin().post().uri("/users/{id}/role-mappings/realm", userId).contentType(MediaType.APPLICATION_JSON)
-                .body(List.of(hq)).retrieve().toBodilessEntity();
+        grantHq(userId);
 
         onboard(OPERATOR, "ujic", hqStaff("hq1", "hq2")).andExpect(status().isConflict());
 
         assertThat(staffCount("ujic")).isZero();
         assertThat(keycloak.user("ujic.hq1")).isNull();
+    }
+
+    @Test
+    void onboardingIsRefusedWhenAUserOfTheTenantHoldsHqThroughAGroup() throws Exception {
+        var userId = keycloak.createUser("ujic.lama", "lama@contoh.test", "ujic", "001");
+        var groupId = keycloak.createGroupWithRealmRole("uji-hq-ujic", "hq");
+        try {
+            keycloak.admin().put().uri("/users/{id}/groups/{group}", userId, groupId).retrieve().toBodilessEntity();
+
+            onboard(OPERATOR, "ujic", hqStaff("hq1", "hq2")).andExpect(status().isConflict());
+
+            assertThat(staffCount("ujic")).isZero();
+        } finally {
+            keycloak.admin().delete().uri("/groups/{id}", groupId).retrieve().toBodilessEntity();
+        }
+    }
+
+    @Test
+    void anHqUserOfAnotherTenantDoesNotBlockOnboarding() throws Exception {
+        grantHq(keycloak.createUser("ujib.hq", "hq.b@contoh.test", "ujib", "001"));
+
+        onboard(OPERATOR, "ujic", hqStaff("hq1", "hq2")).andExpect(status().isCreated());
+
+        assertThat(staffCount("ujic")).isEqualTo(2);
+    }
+
+    @Test
+    void concurrentOnboardingsCreateOnlyOnePair() throws Exception {
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> { start.await(); return onboardStatus("hq1", "hq2"); });
+            var second = pool.submit(() -> { start.await(); return onboardStatus("hq3", "hq4"); });
+            start.countDown();
+
+            assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(201, 409);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(staffCount("ujic")).isEqualTo(2);
+        assertThat(keycloak.usersOf("ujic")).hasSize(2);
+    }
+
+    int onboardStatus(String first, String second) throws Exception {
+        return onboard(OPERATOR, "ujic", hqStaff(first, second)).andReturn().getResponse().getStatus();
     }
 
     @Test
@@ -474,8 +619,13 @@ class KeycloakWriteThroughTests {
     void onlyThePlatformOperatorMayOnboard() throws Exception {
         onboard(HQ, "ujic", hqStaff("hq1", "hq2")).andExpect(status().isForbidden());
         onboard(TOKENS.bearer("ujic", "ujic.x", "001", "hq"), "ujic", hqStaff("hq1", "hq2")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/platform/tenants/{code}/hq-staff", "ujic")
+                        .contentType(MediaType.APPLICATION_JSON).content(hqStaff("hq1", "hq2")))
+                .andExpect(status().isUnauthorized());
 
         assertThat(staffCount("ujic")).isZero();
+        assertThat(keycloak.user("ujic.hq1")).isNull();
+        assertThat(keycloak.messages()).isEmpty();
     }
 
     @Test
@@ -505,6 +655,12 @@ class KeycloakWriteThroughTests {
     }
 
     // Helpers
+
+    void grantHq(String userId) {
+        Map<String, Object> hq = keycloak.admin().get().uri("/roles/hq").retrieve().body(Map.class);
+        keycloak.admin().post().uri("/users/{id}/role-mappings/realm", userId).contentType(MediaType.APPLICATION_JSON)
+                .body(List.of(hq)).retrieve().toBodilessEntity();
+    }
 
     interface Action {
         void run() throws Exception;

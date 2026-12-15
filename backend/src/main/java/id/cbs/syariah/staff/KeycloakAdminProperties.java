@@ -13,7 +13,8 @@ import org.springframework.validation.annotation.Validated;
  * @param url Keycloak's base URL, e.g. {@code http://localhost:8180}
  * @param realm the realm all tenants share
  * @param clientId the admin client
- * @param clientSecret the admin client's secret; never logged
+ * @param clientSecret the admin client's secret; never logged. An unset environment variable binds
+ *     as the literal {@code ${...}}, which is refused so the backend does not start without it
  */
 @Validated
 @ConfigurationProperties("cbs.keycloak.admin")
@@ -21,7 +22,8 @@ record KeycloakAdminProperties(
         @NotBlank @Pattern(regexp = "https?://[^\\s?#]+") String url,
         @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]+") String realm,
         @NotBlank String clientId,
-        @NotBlank String clientSecret) {
+        @NotBlank @Pattern(regexp = "(?s)(?!\\$\\{).*", message = "is an unresolved placeholder; set CBS_KEYCLOAK_ADMIN_SECRET")
+                String clientSecret) {
 
     String baseUrl() {
         return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;

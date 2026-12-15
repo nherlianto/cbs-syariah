@@ -87,18 +87,31 @@ class PlatformTenantScopeTests {
     }
 
     @Test
-    void theScopeCannotStartInsideATransactionOrNest() {
+    void theScopeCannotStartInsideATransaction() {
         assertThatThrownBy(() -> callAsPlatformOperator("platform.op1",
                         () -> tx.execute(s -> scope.callInTenant("ujsb", () -> 0))))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("outside a transaction");
+    }
+
+    @Test
+    void theScopeDoesNotNest() {
         assertThatThrownBy(() -> callAsPlatformOperator("platform.op1",
-                        () -> scope.callInTenant("ujsa", () -> scope.callInTenant("ujsb", this::visibleBranches))))
-                .isInstanceOf(IllegalStateException.class);
+                        () -> scope.callInTenant("ujsa", () -> scope.callInTenant("ujsb", () -> 0))))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("does not nest");
+    }
+
+    @Test
+    void theScopeEndsWhenTheActionThrows() {
+        assertThatThrownBy(() -> callAsPlatformOperator("platform.op1", () -> scope.callInTenant("ujsb", () -> {
+            throw new IllegalStateException("gagal");
+        }))).hasMessage("gagal");
+
+        assertThat(callAsPlatformOperator("platform.op1", this::visibleBranches)).isZero();
     }
 
     @Test
     void malformedTenantIdsAreRefused() {
-        for (var tenant : new String[] {"", "UJSA", "ujs'a", "a"}) {
+        for (var tenant : new String[] {null, "", "UJSA", "ujs'a", "a"}) {
             assertThatThrownBy(() -> callAsPlatformOperator("platform.op1", () -> scope.callInTenant(tenant, () -> 0)))
                     .isInstanceOf(IllegalArgumentException.class);
         }

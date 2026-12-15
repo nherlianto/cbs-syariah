@@ -41,7 +41,7 @@ public final class TestKeycloak {
             .withNetwork(network)
             .withNetworkAliases("mailpit")
             .withExposedPorts(8025)
-            .waitingFor(Wait.forHttp("/api/v1/messages").forPort(8025));
+            .waitingFor(Wait.forHttp("/api/v1/messages").forPort(8025).withStartupTimeout(Duration.ofMinutes(3)));
     private final GenericContainer<?> keycloak = new GenericContainer<>("quay.io/keycloak/keycloak:26.4")
             .withNetwork(network)
             .withExposedPorts(8080)
@@ -138,6 +138,31 @@ public final class TestKeycloak {
         user.put("attributes", attributes);
         admin().put().uri("/users/{id}", userId).contentType(MediaType.APPLICATION_JSON).body(user)
                 .retrieve().toBodilessEntity();
+    }
+
+    public void setEnabled(String userId, boolean enabled) {
+        Map<String, Object> user = admin().get().uri("/users/{id}", userId).retrieve().body(Map.class);
+        user.put("enabled", enabled);
+        admin().put().uri("/users/{id}", userId).contentType(MediaType.APPLICATION_JSON).body(user)
+                .retrieve().toBodilessEntity();
+    }
+
+    /** Creates a group holding the realm role and returns its id. */
+    public String createGroupWithRealmRole(String name, String role) {
+        var location = admin().post().uri("/groups").contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("name", name)).retrieve().toBodilessEntity().getHeaders().getLocation();
+        var groupId = idFrom(location);
+        Map<String, Object> representation = admin().get().uri("/roles/{role}", role).retrieve().body(Map.class);
+        admin().post().uri("/groups/{id}/role-mappings/realm", groupId).contentType(MediaType.APPLICATION_JSON)
+                .body(List.of(representation)).retrieve().toBodilessEntity();
+        return groupId;
+    }
+
+    /** Every user whose {@code tenant} attribute is the tenant. */
+    public List<Map<String, Object>> usersOf(String tenant) {
+        return admin().get()
+                .uri(u -> u.path("/users").queryParam("q", "tenant:" + tenant).queryParam("max", 1000).build())
+                .retrieve().body(List.class);
     }
 
     /** Realm role names mapped directly to the user. */

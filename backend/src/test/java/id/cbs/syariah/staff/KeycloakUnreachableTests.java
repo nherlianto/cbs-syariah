@@ -1,0 +1,96 @@
+package id.cbs.syariah.staff;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import id.cbs.syariah.TestDatabase;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+
+/**
+ * Issue #12, AC5: the real adapter, with Keycloak unreachable (the test properties point it at
+ * {@code keycloak.invalid}). The create answers 502 and nothing is written. Test data is synthetic.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(KeycloakUnreachableTests.Tokens.class)
+class KeycloakUnreachableTests {
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        TestDatabase.SHARED.register(registry);
+    }
+
+    static final StaffTokens TOKENS = new StaffTokens();
+    static final String HQ = TOKENS.bearer("ujia", "ujia.hq", "001", "hq");
+
+    @TestConfiguration
+    static class Tokens {
+        @Bean
+        JwtDecoder jwtDecoder(List<OAuth2TokenValidator<Jwt>> staffValidators) {
+            var decoder = TOKENS.decoder();
+            var validators = new ArrayList<OAuth2TokenValidator<Jwt>>(staffValidators);
+            validators.add(JwtValidators.createDefaultWithIssuer(StaffTokens.ISSUER));
+            decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(validators));
+            return decoder;
+        }
+    }
+
+    @Autowired
+    MockMvc mvc;
+
+    final DSLContext owner = TestDatabase.SHARED.owner();
+
+    @BeforeEach
+    void setUp() {
+        cleanUp();
+        owner.execute("insert into branch (tenant_id, code, name) values ('ujia', '001', 'Pusat A')");
+        owner.execute("insert into business_date (tenant_id, business_date) values ('ujia', ?)", LocalDate.of(2020, 1, 2));
+    }
+
+    @AfterEach
+    void cleanUp() {
+        for (var table : List.of("staff_member", "branch", "business_date")) {
+            owner.execute("delete from " + table + " where tenant_id = 'ujia'");
+        }
+    }
+
+    @Test
+    void whenKeycloakCannotBeReachedTheCreateIs502AndNothingIsWritten() throws Exception {
+        long auditBefore = owner.fetchCount(DSL.table("audit_record"), DSL.field("tenant_id").eq("ujia"));
+
+        var body = mvc.perform(post("/api/users").header("Authorization", HQ).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username": "staf.uji01", "fullName": "Staf Uji", "email": "uji01@contoh.test", "branchCode": "001"}"""))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.status").value(502))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body).doesNotContain("keycloak.invalid", "uji01@contoh.test", "staf.uji01");
+        assertThat(owner.fetchCount(DSL.table("staff_member"), DSL.field("tenant_id").eq("ujia"))).isZero();
+        assertThat(owner.fetchCount(DSL.table("audit_record"), DSL.field("tenant_id").eq("ujia"))).isEqualTo(auditBefore);
+    }
+}

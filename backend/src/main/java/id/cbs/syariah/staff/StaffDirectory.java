@@ -47,7 +47,16 @@ class StaffDirectory {
 
         static Actor of(StaffUser staff) {
             Objects.requireNonNull(staff, "actor");
-            return new Actor(staff.tenantId(), staff.username(), staff.branchCode());
+            return new Actor(staff.tenantId(), Objects.requireNonNull(staff.username()),
+                    Objects.requireNonNull(staff.branchCode()));
+        }
+
+        static Actor platformOperator(String tenantId, PlatformOperator operator) {
+            return new Actor(tenantId, operator.username(), null);
+        }
+
+        boolean isPlatformOperator() {
+            return branchCode == null;
         }
     }
 
@@ -113,7 +122,7 @@ class StaffDirectory {
         if (accounts.tenantHasHqStaff(tenantId)) {
             throw new TenantHasHqStaffException();
         }
-        var who = new Actor(tenantId, operator.username(), null);
+        var who = Actor.platformOperator(tenantId, operator);
         var created = new ArrayList<StaffMember>();
         for (var member : prefixed) {
             created.add(insert(member, who, businessDate));
@@ -216,6 +225,11 @@ class StaffDirectory {
     /** Published in the caller's transaction; the audit module saves it there or fails the action. */
     private void audit(String action, String subjectId, Actor who, LocalDate businessDate,
             Map<String, Object> before, Map<String, Object> after) {
+        if (who.isPlatformOperator()) {
+            events.publishEvent(AuditableAction.byPlatformOperator(action, SUBJECT_TYPE, subjectId, who.tenantId(),
+                    who.username(), businessDate, clock.instant(), before, after));
+            return;
+        }
         events.publishEvent(new AuditableAction(
                 action, SUBJECT_TYPE, subjectId, who.tenantId(), who.username(), who.branchCode(),
                 businessDate, clock.instant(), before, after, null));

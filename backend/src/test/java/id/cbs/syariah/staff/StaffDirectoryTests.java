@@ -290,6 +290,26 @@ class StaffDirectoryTests {
 
         directory.update(id, new StaffMemberChanges("staf.uji01", "Nama", "uji01@contoh.test", "001"), HQ_ADMIN);
         directory.update(id, new StaffMemberChanges("ujia.staf.uji01", "Nama", "uji01@contoh.test", "001"), HQ_ADMIN);
+
+        assertThat(repository.rows.get(id).username()).isEqualTo("ujia.staf.uji01");
+        assertThat(accounts.accounts).containsOnlyKeys("ujia.staf.uji01");
+        assertThatThrownBy(() -> directory.update(id,
+                        new StaffMemberChanges("ujib.staf.uji01", "Nama", "uji01@contoh.test", "001"), HQ_ADMIN))
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class,
+                        e -> assertThat(e.fieldErrors()).containsOnlyKeys("username"));
+    }
+
+    @Test
+    void everyActionOfAStaffMemberIsAuditedWithTheirBranch() {
+        long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+        directory.find(id, HQ_ADMIN);
+        directory.list(Optional.empty(), 0, 10, HQ_ADMIN);
+        directory.update(id, new StaffMemberChanges(null, "Nama", "uji01@contoh.test", "002"), HQ_ADMIN);
+
+        assertThat(events).hasSize(4).allSatisfy(e -> assertThat(e).isInstanceOfSatisfying(AuditableAction.class, a -> {
+            assertThat(a.branchCode()).isEqualTo(HQ_ADMIN.branchCode());
+            assertThat(a.actorKind()).isEqualTo(AuditableAction.ActorKind.STAFF);
+        }));
     }
 
     @Test
@@ -353,6 +373,7 @@ class StaffDirectoryTests {
                 List.of(newMember("hq1", "hq1@contoh.test"), newMember("hq2", "hq2@contoh.test")), OPERATOR);
 
         assertThat(created).extracting(StaffMember::username).containsExactly("ujia.hq1", "ujia.hq2");
+        assertThat(accounts.accounts).containsOnlyKeys("ujia.hq1", "ujia.hq2");
         assertThat(accounts.accounts.values()).allSatisfy(a -> {
             assertThat(a.tenantId()).isEqualTo("ujia");
             assertThat(a.account().roles()).containsExactly(StaffRole.HQ);
@@ -362,6 +383,7 @@ class StaffDirectoryTests {
             assertThat(a.tenantId()).isEqualTo("ujia");
             assertThat(a.username()).isEqualTo("platform.op1");
             assertThat(a.branchCode()).isNull();
+            assertThat(a.actorKind()).isEqualTo(AuditableAction.ActorKind.PLATFORM_OPERATOR);
             assertThat(a.businessDate()).isEqualTo(BUSINESS_DATE);
             assertThat(a.approvalRequestId()).isNull();
         }));
@@ -393,13 +415,16 @@ class StaffDirectoryTests {
     @Test
     void theFirstHqStaffAreExactlyTwoWithDifferentUsernamesAndEmails() {
         assertThatThrownBy(() -> directory.createFirstHqStaff("ujia", List.of(newMember("hq1", "hq1@contoh.test")), OPERATOR))
-                .isInstanceOf(InvalidStaffMemberException.class);
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class, e -> assertThat(e.fieldErrors())
+                        .containsExactly(Map.entry("members", "must be exactly 2 staff members")));
         assertThatThrownBy(() -> directory.createFirstHqStaff("ujia",
                         List.of(newMember("hq1", "a@contoh.test"), newMember("ujia.hq1", "b@contoh.test")), OPERATOR))
-                .isInstanceOf(InvalidStaffMemberException.class);
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class, e -> assertThat(e.fieldErrors())
+                        .containsExactly(Map.entry("members", "usernames must differ")));
         assertThatThrownBy(() -> directory.createFirstHqStaff("ujia",
                         List.of(newMember("hq1", "a@contoh.test"), newMember("hq2", "A@Contoh.test")), OPERATOR))
-                .isInstanceOf(InvalidStaffMemberException.class);
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class, e -> assertThat(e.fieldErrors())
+                        .containsExactly(Map.entry("members", "emails must differ")));
         assertThat(repository.rows).isEmpty();
         assertThat(accounts.accounts).isEmpty();
     }

@@ -17,17 +17,18 @@ interface StaffAccounts {
     /**
      * Creates each user with no password, the tenant's {@code tenant} attribute, the account's
      * {@code branch} attribute and realm roles, and sends the Keycloak email asking them to set a
-     * password. A user left behind by an earlier failed attempt, of the same tenant, is brought to
-     * this state instead.
+     * password. A user of the same tenant left behind by an earlier failed attempt (no credentials,
+     * no groups, no roles beyond the realm default and those asked for) is brought to this state
+     * instead.
      *
-     * @throws DuplicateStaffMemberException when a user of another tenant has the username, or any
-     *     user has the email
+     * @throws DuplicateStaffMemberException when any other user has the username, or any user has
+     *     the email
      */
     void create(String tenantId, List<StaffAccount> accounts);
 
     /**
-     * Sets the user's name, email and {@code branch} attribute, leaving its username, tenant and
-     * roles as they are, and ends their Keycloak sessions when {@code endSessions}.
+     * Sets the user's name, email and {@code branch} attribute, leaving its username, tenant,
+     * roles and enabled state as they are, and ends their Keycloak sessions when {@code endSessions}.
      *
      * @throws StaffAccountNotFoundException when no user of this tenant has the username
      * @throws DuplicateStaffMemberException when another user has the email

@@ -8,7 +8,10 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -51,14 +54,26 @@ class KeycloakStaffAccounts implements StaffAccounts {
     private static final int PAGE_SIZE = 100;
 
     private final RestClient admin;
-    private final AdminToken token;
+    /** The realm's default role, which Keycloak maps to every new user. */
+    private final String defaultRealmRole;
 
+    @Autowired
     KeycloakStaffAccounts(KeycloakAdminProperties properties) {
+        this(adminClient(properties), properties.realm());
+    }
+
+    /** For tests: {@code admin} is already based at {@code /admin/realms/<realm>} and authenticated. */
+    KeycloakStaffAccounts(RestClient admin, String realm) {
+        this.admin = admin;
+        this.defaultRealmRole = "default-roles-" + realm.toLowerCase(Locale.ROOT);
+    }
+
+    private static RestClient adminClient(KeycloakAdminProperties properties) {
         var httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         var requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(Duration.ofSeconds(15));
-        this.token = new AdminToken(RestClient.builder().requestFactory(requestFactory).build(), properties);
-        this.admin = RestClient.builder()
+        var token = new AdminToken(RestClient.builder().requestFactory(requestFactory).build(), properties);
+        return RestClient.builder()
                 .requestFactory(requestFactory)
                 .baseUrl(properties.baseUrl() + "/admin/realms/" + properties.realm())
                 .requestInterceptor((request, body, execution) -> {
@@ -92,7 +107,12 @@ class KeycloakStaffAccounts implements StaffAccounts {
             }
             id = idOf(existing.get());
             var before = requireOwn(tenantId, id);
-            put(id, desiredState(before, account, tenantId));
+            if (!isUnusedLeftover(tenantId, id, account.roles())) {
+                // Someone could already log in as it, or it holds roles not asked for: never take it over.
+                throw new DuplicateStaffMemberException("username");
+            }
+            requireOwn(tenantId, id);
+            put(id, desiredState(before, account, tenantId, true));
             undo.push(() -> restore(tenantId, id, before));
         } else {
             id = post(newUser(account, tenantId));
@@ -118,7 +138,8 @@ class KeycloakStaffAccounts implements StaffAccounts {
                     .orElseThrow(StaffAccountNotFoundException::new);
             var id = idOf(found);
             var before = requireOwn(tenantId, id);
-            put(id, desiredState(before, account, tenantId));
+            // Whether the user may log in is not the directory's to change here: it keeps its state.
+            put(id, desiredState(before, account, tenantId, Boolean.TRUE.equals(before.get("enabled"))));
             undo.push(() -> restore(tenantId, id, before));
             if (endSessions) {
                 requireOwn(tenantId, id);
@@ -214,7 +235,8 @@ class KeycloakStaffAccounts implements StaffAccounts {
      * The user as the directory says it should be. The username is left as Keycloak has it, and
      * the tenant attribute was checked to be the caller's already; neither is changed.
      */
-    private static Map<String, Object> desiredState(Map<String, Object> before, StaffAccount account, String tenantId) {
+    private static Map<String, Object> desiredState(Map<String, Object> before, StaffAccount account, String tenantId,
+            boolean enabled) {
         var user = new HashMap<>(before);
         if (!account.email().equalsIgnoreCase(String.valueOf(before.get("email")))) {
             user.put("emailVerified", false);
@@ -222,7 +244,7 @@ class KeycloakStaffAccounts implements StaffAccounts {
         user.put("email", account.email());
         user.put("firstName", account.fullName());
         user.put("lastName", "");
-        user.put("enabled", true);
+        user.put("enabled", enabled);
         var attributes = new HashMap<>(attributes(before));
         attributes.put(TENANT, List.of(tenantId));
         attributes.put(BRANCH, List.of(account.branchCode()));
@@ -253,6 +275,38 @@ class KeycloakStaffAccounts implements StaffAccounts {
     private void delete(String tenantId, String id) {
         requireOwn(tenantId, id);
         admin.delete().uri("/users/{id}", id).retrieve().toBodilessEntity();
+    }
+
+    /**
+     * Whether a user of this tenant with no directory entry looks like one left by an earlier
+     * attempt of this adapter: it has no credentials, no groups, no client roles, and no realm
+     * roles beyond the realm's default and those the account asks for. Anything else may let
+     * someone in, or hand over roles nobody asked for.
+     */
+    private boolean isUnusedLeftover(String tenantId, String id, Set<StaffRole> requested) {
+        requireOwn(tenantId, id);
+        var credentials = admin.get().uri("/users/{id}/credentials", id).retrieve().body(USER_LIST);
+        if (credentials == null || !credentials.isEmpty()) {
+            return false;
+        }
+        requireOwn(tenantId, id);
+        var groups = admin.get().uri("/users/{id}/groups", id).retrieve().body(USER_LIST);
+        if (groups == null || !groups.isEmpty()) {
+            return false;
+        }
+        requireOwn(tenantId, id);
+        var mappings = admin.get().uri("/users/{id}/role-mappings", id).retrieve().body(USER);
+        if (mappings == null) {
+            return false;
+        }
+        if (mappings.get("clientMappings") instanceof Map<?, ?> clients && !clients.isEmpty()) {
+            return false;
+        }
+        var allowed = new HashSet<String>();
+        allowed.add(defaultRealmRole);
+        requested.forEach(role -> allowed.add(realmRoleName(role)));
+        var realm = mappings.get("realmMappings") instanceof List<?> list ? list : List.of();
+        return realm.stream().allMatch(r -> r instanceof Map<?, ?> m && allowed.contains(m.get("name")));
     }
 
     // Realm roles
