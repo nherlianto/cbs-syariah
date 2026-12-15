@@ -12,8 +12,11 @@ import java.util.Objects;
  * its record. Publishing outside a transaction fails.
  *
  * <p>{@code before} and {@code after} are copied, and the value of any key that names a secret
- * (password, token, secret, credential, API or private key) is replaced with {@value #REDACTED},
- * at any depth. Publishers should still put only the fields that matter into them.
+ * (password, token, secret, credential, API or private key, PIN, OTP, CVV) is replaced with
+ * {@value #REDACTED}, at any depth. That is a safety net: never put a secret into them under any name,
+ * since an audit record can never be changed. Values may be maps, lists, strings, finite numbers,
+ * booleans, dates and times, enums, UUIDs and {@code Money}, which is recorded as its exact amount in
+ * text (e.g. {@code "1500.00"}); anything else is refused.
  *
  * @param action what happened, e.g. {@code STAFF_MEMBER_CREATED}
  * @param subjectType the kind of record acted on, e.g. {@code STAFF_MEMBER}

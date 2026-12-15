@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import id.cbs.syariah.shared.Money;
 import org.junit.jupiter.api.Test;
 
 /** The audit event (issue #6, AC2 and AC5). Test data is synthetic. */
@@ -138,10 +139,47 @@ class AuditableActionTests {
     /** Short secret names match a whole word, so ordinary banking terms that contain them are kept. */
     @Test
     void wordsThatMerelyContainAShortSecretNameAreKept() {
-        var a = action(null, Map.of("pinjaman", "x", "shipping", "y", "spinner", "z", "otpimal", "w"), null);
+        var a = action(null, Map.of("pinjaman", "x", "shipping", "y", "spinner", "z", "otpimal", "w",
+                "usahaSampingan", "v", "PINJAMANCode", "u"), null);
 
         assertThat(a.after()).containsEntry("pinjaman", "x").containsEntry("shipping", "y")
-                .containsEntry("spinner", "z").containsEntry("otpimal", "w");
+                .containsEntry("spinner", "z").containsEntry("otpimal", "w")
+                .containsEntry("usahaSampingan", "v").containsEntry("PINJAMANCode", "u");
+    }
+
+    /** Review of #17: acronyms followed by a word, and spellings run together, were stored in clear text. */
+    @Test
+    void secretNamesWrittenAsAcronymsOrRunTogetherAreRedacted() {
+        var keys = List.of("PINCode", "PINBlock", "newPIN", "OTPCode", "CVVNumber", "CVCCode", "pincode", "pinblock",
+                "otpcode", "atmpin", "ATMPIN", "mpin", "MPIN", "mPin", "cvvnumber");
+        var values = new HashMap<String, Object>();
+        keys.forEach(key -> values.put(key, "123456"));
+
+        var a = action(null, values, null);
+
+        keys.forEach(key -> assertThat(a.after()).as(key).containsEntry(key, "[REDACTED]"));
+    }
+
+    /** Review of #17: a Money amount, which ledger and product audits will carry, made the whole action fail. */
+    @Test
+    void moneyIsRecordedAsItsExactAmount() {
+        var a = action(Map.of("amount", Money.of("1500000.50")),
+                Map.of("amounts", List.of(Money.of("0.01"), Money.of(250))), null);
+
+        assertThat(a.before()).containsEntry("amount", "1500000.50");
+        assertThat(a.after()).containsEntry("amounts", List.of("0.01", "250.00"));
+    }
+
+    /** Review of #17: NaN and infinity are not valid JSON, so the insert failed with an unhelpful database error. */
+    @Test
+    void numbersThatAreNotFiniteAreRefusedNamingTheirKey() {
+        for (Number bad : List.<Number>of(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Float.NaN)) {
+            assertThatThrownBy(() -> action(null, Map.of("ratio", bad), null))
+                    .as(String.valueOf(bad))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("ratio");
+        }
+        assertThat(action(null, Map.of("ratio", 0.25d), null).after()).containsEntry("ratio", 0.25d);
     }
 
     @Test
