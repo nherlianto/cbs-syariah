@@ -665,7 +665,7 @@ class AuditLogIntegrationTests {
 
     /** Only a Platform Operator's record may have no branch (issue #12); the table enforces it too. */
     @Test
-    void theTableRefusesAStaffRecordWithoutABranch() {
+    void onlyAPlatformOperatorsRecordMayLackABranch() {
         runAs(STAFF_A, () -> tx.executeWithoutResult(s -> events.publishEvent(AuditableAction.byPlatformOperator(
                 "UJI_DICATAT", "UJI", "1", TENANT_A, "platform.op1", BUSINESS_DATE, Instant.now(), null, null))));
         assertThat(records(TENANT_A)).singleElement().satisfies(r -> {
@@ -673,13 +673,16 @@ class AuditLogIntegrationTests {
             assertThat(r.get("actor_kind", String.class)).isEqualTo("PLATFORM_OPERATOR");
         });
 
-        for (var values : List.of("'STAFF', null", "'PLATFORM_OPERATOR', '001'", "'LAINNYA', '001'")) {
+        var refused = Map.of(
+                "'STAFF', null", "audit_record_actor_branch_check",
+                "'PLATFORM_OPERATOR', '001'", "audit_record_actor_branch_check",
+                "'LAINNYA', null", "audit_record_actor_kind_check");
+        refused.forEach((values, constraint) ->
             assertThatThrownBy(() -> owner.execute("insert into audit_record (tenant_id, username, actor_kind, branch_code,"
                     + " business_date, occurred_at, action, subject_type) values ('ujia', 'u', " + values
                     + ", date '2020-01-02', now(), 'X', 'Y')"))
                     .as(values).isInstanceOf(org.jooq.exception.DataAccessException.class)
-                    .hasMessageContaining("check constraint");
-        }
+                    .hasMessageContaining(constraint));
     }
 
     // AC6: tenant isolation

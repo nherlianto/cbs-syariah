@@ -380,6 +380,34 @@ class KeycloakWriteThroughTests {
     }
 
     @Test
+    void aLeftoverKeycloakUserInAGroupIsNotTakenOver() throws Exception {
+        var userId = keycloak.createUser("ujia.staf.uji01", "lama@contoh.test", "ujia", "001");
+        var groupId = keycloak.createGroupWithRealmRole("uji-hq-ujia", "hq");
+        try {
+            keycloak.admin().put().uri("/users/{id}/groups/{group}", userId, groupId).retrieve().toBodilessEntity();
+
+            postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002")).andExpect(status().isConflict());
+
+            assertThat(staffCount("ujia")).isZero();
+            assertThat(keycloak.user("ujia.staf.uji01")).containsEntry("email", "lama@contoh.test");
+            assertThat(keycloak.messages()).isEmpty();
+        } finally {
+            keycloak.admin().delete().uri("/groups/{id}", groupId).retrieve().toBodilessEntity();
+        }
+    }
+
+    @Test
+    void aDisabledLeftoverKeycloakUserIsNotTakenOver() throws Exception {
+        var userId = keycloak.createUser("ujia.staf.uji01", "lama@contoh.test", "ujia", "001");
+        keycloak.setEnabled(userId, false);
+
+        postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002")).andExpect(status().isConflict());
+
+        assertThat(staffCount("ujia")).isZero();
+        assertThat(keycloak.user("ujia.staf.uji01")).containsEntry("enabled", false).containsEntry("email", "lama@contoh.test");
+    }
+
+    @Test
     void editingAStaffMemberLeavesADisabledKeycloakUserDisabled() throws Exception {
         long id = create("staf.uji01", "uji01@contoh.test");
         var userId = (String) keycloak.user("ujia.staf.uji01").get("id");
@@ -419,7 +447,7 @@ class KeycloakWriteThroughTests {
             directory.create(new NewStaffMember("staf.uji01", "Staf Uji", "uji01@contoh.test", "001"), staff);
             assertThat(keycloak.user("ujia.staf.uji01")).as("created inside the transaction").isNotNull();
             throw new IllegalStateException("gagal setelah Keycloak");
-        }))).isInstanceOf(IllegalStateException.class);
+        }))).isInstanceOf(IllegalStateException.class).hasMessage("gagal setelah Keycloak");
 
         assertThat(keycloak.user("ujia.staf.uji01")).isNull();
         assertThat(staffCount("ujia")).isZero();
@@ -432,9 +460,11 @@ class KeycloakWriteThroughTests {
 
         assertThatThrownBy(() -> TestStaff.runAs(staff, () -> tx.executeWithoutResult(s -> {
             directory.update(id, new StaffMemberChanges(null, "Nama Baru", "baru@contoh.test", "002"), staff);
-            assertThat(attribute(keycloak.user("ujia.staf.uji01"), "branch")).isEqualTo("002");
+            var changed = keycloak.user("ujia.staf.uji01");
+            assertThat(attribute(changed, "branch")).as("changed inside the transaction").isEqualTo("002");
+            assertThat(changed).containsEntry("email", "baru@contoh.test");
             throw new IllegalStateException("gagal setelah Keycloak");
-        }))).isInstanceOf(IllegalStateException.class);
+        }))).isInstanceOf(IllegalStateException.class).hasMessage("gagal setelah Keycloak");
 
         var user = keycloak.user("ujia.staf.uji01");
         assertThat(attribute(user, "branch")).isEqualTo("001");
@@ -561,6 +591,8 @@ class KeycloakWriteThroughTests {
             onboard(OPERATOR, "ujic", hqStaff("hq1", "hq2")).andExpect(status().isConflict());
 
             assertThat(staffCount("ujic")).isZero();
+            assertThat(keycloak.user("ujic.hq1")).isNull();
+            assertThat(keycloak.messages()).isEmpty();
         } finally {
             keycloak.admin().delete().uri("/groups/{id}", groupId).retrieve().toBodilessEntity();
         }
@@ -588,8 +620,10 @@ class KeycloakWriteThroughTests {
         } finally {
             pool.shutdownNow();
         }
-        assertThat(staffCount("ujic")).isEqualTo(2);
-        assertThat(keycloak.usersOf("ujic")).hasSize(2);
+        var inDirectory = owner.fetch("select username from staff_member where tenant_id = 'ujic'").getValues(0, String.class);
+        assertThat(inDirectory).hasSize(2);
+        assertThat(keycloak.usersOf("ujic")).extracting(u -> (String) u.get("username"))
+                .containsExactlyInAnyOrderElementsOf(inDirectory);
     }
 
     int onboardStatus(String first, String second) throws Exception {

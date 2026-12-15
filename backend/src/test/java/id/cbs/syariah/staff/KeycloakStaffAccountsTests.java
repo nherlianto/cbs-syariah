@@ -2,6 +2,8 @@ package id.cbs.syariah.staff;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withCreatedEntity;
@@ -100,8 +102,12 @@ class KeycloakStaffAccountsTests {
     @Test
     void aCreateChecksTheTenantRightBeforeEachCallOnTheNewUser() {
         server.expect(requestTo(BASE + "/users?username=ujia.staf.uji01&exact=true&briefRepresentation=false"))
+                .andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
         server.expect(requestTo(BASE + "/users")).andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.username").value("ujia.staf.uji01"))
+                .andExpect(jsonPath("$.attributes.tenant").value(org.hamcrest.Matchers.contains("ujia")))
+                .andExpect(jsonPath("$.credentials").doesNotExist())
                 .andRespond(withCreatedEntity(URI.create(BASE + "/users/" + ID)));
         expectTenantCheck("ujia");
         server.expect(requestTo(BASE + "/users/" + ID + "/role-mappings/realm")).andExpect(method(HttpMethod.GET))
@@ -111,13 +117,117 @@ class KeycloakStaffAccountsTests {
                 .andRespond(withSuccess("[{\"id\": \"r-hq\", \"name\": \"hq\"}]", MediaType.APPLICATION_JSON));
         expectTenantCheck("ujia");
         server.expect(requestTo(BASE + "/users/" + ID + "/role-mappings/realm")).andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$[0].name").value("hq"))
                 .andRespond(withNoContent());
+        expectTenantCheck("ujia");
+        server.expect(requestTo(BASE + "/users/" + ID + "/execute-actions-email?lifespan=259200"))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(content().json("[\"UPDATE_PASSWORD\"]"))
+                .andRespond(withNoContent());
+
+        accounts.create("ujia", List.of(new StaffAccount("ujia.staf.uji01", "Staf Uji", "uji01@contoh.test", "001",
+                Set.of(StaffRole.HQ))));
+
+        server.verify();
+    }
+
+    void expectGet(String path, String json) {
+        expectTenantCheck("ujia");
+        server.expect(requestTo(BASE + "/users/" + ID + path)).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(json, MediaType.APPLICATION_JSON));
+    }
+
+    /** The checks a leftover user goes through before it is taken over, each after a tenant check. */
+    void expectLeftoverChecks(String roleMappings) {
+        expectFind("ujia");
+        expectTenantCheck("ujia");
+        expectGet("/credentials", "[]");
+        expectGet("/federated-identity", "[]");
+        expectGet("/groups", "[]");
+        expectGet("/role-mappings", roleMappings);
+    }
+
+    static final StaffAccount NEW_ACCOUNT = new StaffAccount("ujia.staf.uji01", "Staf Uji", "uji01@contoh.test", "001", Set.of());
+
+    @Test
+    void aTakeoverChecksTheTenantRightBeforeEachCallOnTheUser() {
+        expectLeftoverChecks("{\"realmMappings\": [{\"name\": \"default-roles-cbs\"}]}");
+        expectTenantCheck("ujia");
+        server.expect(requestTo(BASE + "/users/" + ID)).andExpect(method(HttpMethod.PUT)).andRespond(withNoContent());
         expectTenantCheck("ujia");
         server.expect(requestTo(BASE + "/users/" + ID + "/execute-actions-email?lifespan=259200"))
                 .andExpect(method(HttpMethod.PUT)).andRespond(withNoContent());
 
-        accounts.create("ujia", List.of(new StaffAccount("ujia.staf.uji01", "Staf Uji", "uji01@contoh.test", "001",
-                Set.of(StaffRole.HQ))));
+        accounts.create("ujia", List.of(NEW_ACCOUNT));
+
+        server.verify();
+    }
+
+    @Test
+    void whenTheTenantChangesBeforeTheTakeoverNothingIsWritten() {
+        expectLeftoverChecks("{}");
+        expectTenantCheck("ujib");
+
+        assertThatThrownBy(() -> accounts.create("ujia", List.of(NEW_ACCOUNT)))
+                .isInstanceOf(StaffAccountNotFoundException.class);
+
+        server.verify();
+    }
+
+    @Test
+    void aLeftoverWithClientRolesIsNotTakenOver() {
+        expectLeftoverChecks("{\"clientMappings\": {\"lain\": {\"mappings\": [{\"name\": \"x\"}]}}}");
+
+        assertThatThrownBy(() -> accounts.create("ujia", List.of(NEW_ACCOUNT)))
+                .isInstanceOf(DuplicateStaffMemberException.class);
+
+        server.verify();
+    }
+
+    @Test
+    void aLeftoverWithARealmRoleNotAskedForIsNotTakenOver() {
+        expectLeftoverChecks("{\"realmMappings\": [{\"name\": \"default-roles-cbs\"}, {\"name\": \"supervisor\"}]}");
+
+        assertThatThrownBy(() -> accounts.create("ujia", List.of(NEW_ACCOUNT)))
+                .isInstanceOf(DuplicateStaffMemberException.class);
+
+        server.verify();
+    }
+
+    @Test
+    void lookingForHqStaffChecksTheTenantBeforeReadingRoles() {
+        server.expect(requestTo(org.hamcrest.Matchers.startsWith(BASE + "/users?q=tenant:ujia&")))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[" + user("ujia") + "]", MediaType.APPLICATION_JSON));
+        expectGet("/role-mappings/realm/composite", "[{\"name\": \"hq\"}]");
+
+        assertThat(accounts.tenantHasHqStaff("ujia")).isTrue();
+
+        server.verify();
+    }
+
+    @Test
+    void whenTheEmailFailsTheRoleAndTheUserAreRemovedEachAfterATenantCheck() {
+        server.expect(requestTo(BASE + "/users?username=ujia.staf.uji01&exact=true&briefRepresentation=false"))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(BASE + "/users")).andExpect(method(HttpMethod.POST))
+                .andRespond(withCreatedEntity(URI.create(BASE + "/users/" + ID)));
+        expectGet("/role-mappings/realm", "[]");
+        expectGet("/role-mappings/realm/available", "[{\"id\": \"r-hq\", \"name\": \"hq\"}]");
+        expectTenantCheck("ujia");
+        server.expect(requestTo(BASE + "/users/" + ID + "/role-mappings/realm")).andExpect(method(HttpMethod.POST))
+                .andRespond(withNoContent());
+        expectTenantCheck("ujia");
+        server.expect(requestTo(BASE + "/users/" + ID + "/execute-actions-email?lifespan=259200"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withServerError());
+        expectTenantCheck("ujia");
+        server.expect(requestTo(BASE + "/users/" + ID + "/role-mappings/realm")).andExpect(method(HttpMethod.DELETE))
+                .andRespond(withNoContent());
+        expectTenantCheck("ujia");
+        server.expect(requestTo(BASE + "/users/" + ID)).andExpect(method(HttpMethod.DELETE)).andRespond(withNoContent());
+
+        assertThatThrownBy(() -> accounts.create("ujia", List.of(new StaffAccount("ujia.staf.uji01", "Staf Uji",
+                "uji01@contoh.test", "001", Set.of(StaffRole.HQ))))).isInstanceOf(StaffAccountsUnavailableException.class);
 
         server.verify();
     }

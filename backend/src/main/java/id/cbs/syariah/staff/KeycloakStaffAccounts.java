@@ -106,12 +106,11 @@ class KeycloakStaffAccounts implements StaffAccounts {
                 throw new DuplicateStaffMemberException("username");
             }
             id = idOf(existing.get());
-            var before = requireOwn(tenantId, id);
             if (!isUnusedLeftover(tenantId, id, account.roles())) {
                 // Someone could already log in as it, or it holds roles not asked for: never take it over.
                 throw new DuplicateStaffMemberException("username");
             }
-            requireOwn(tenantId, id);
+            var before = requireOwn(tenantId, id);
             put(id, desiredState(before, account, tenantId, true));
             undo.push(() -> restore(tenantId, id, before));
         } else {
@@ -279,14 +278,23 @@ class KeycloakStaffAccounts implements StaffAccounts {
 
     /**
      * Whether a user of this tenant with no directory entry looks like one left by an earlier
-     * attempt of this adapter: it has no credentials, no groups, no client roles, and no realm
+     * attempt of this adapter: it is enabled, and has no credentials, no identity-provider links, no groups, no client roles, and no realm
      * roles beyond the realm's default and those the account asks for. Anything else may let
      * someone in, or hand over roles nobody asked for.
      */
     private boolean isUnusedLeftover(String tenantId, String id, Set<StaffRole> requested) {
+        // This adapter creates users enabled; a disabled one was disabled on purpose.
+        if (!Boolean.TRUE.equals(requireOwn(tenantId, id).get("enabled"))) {
+            return false;
+        }
         requireOwn(tenantId, id);
         var credentials = admin.get().uri("/users/{id}/credentials", id).retrieve().body(USER_LIST);
         if (credentials == null || !credentials.isEmpty()) {
+            return false;
+        }
+        requireOwn(tenantId, id);
+        var linked = admin.get().uri("/users/{id}/federated-identity", id).retrieve().body(USER_LIST);
+        if (linked == null || !linked.isEmpty()) {
             return false;
         }
         requireOwn(tenantId, id);
