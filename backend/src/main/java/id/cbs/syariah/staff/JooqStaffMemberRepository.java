@@ -96,6 +96,12 @@ class JooqStaffMemberRepository implements StaffMemberRepository {
         return new StaffPage(content, page, size, total);
     }
 
+    /** A transaction-level advisory lock keyed by the transaction's tenant, never by a value passed in. */
+    @Override
+    public void lockHqOnboarding() {
+        dsl.fetch("select pg_advisory_xact_lock(hashtext('staff.hq-onboarding:' || current_tenant_id()))");
+    }
+
     private static StaffMember toStaffMember(Record r) {
         return new StaffMember(
                 r.get(ID),

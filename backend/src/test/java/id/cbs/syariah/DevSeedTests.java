@@ -63,6 +63,9 @@ class DevSeedTests {
         List<Map<String, Object>> users = JsonPath.read(realm(), "$.users[*]");
         var logins = new ArrayList<Login>();
         for (var user : users) {
+            if (user.containsKey("serviceAccountClientId")) {
+                continue; // a client's service account, not a login (cbs-api-admin, issue #12)
+            }
             @SuppressWarnings("unchecked")
             var attributes = (Map<String, List<String>>) user.getOrDefault("attributes", Map.of());
             @SuppressWarnings("unchecked")

@@ -30,6 +30,7 @@ class JooqAuditRecords {
     private static final Field<Long> ID = field("id", Long.class);
     private static final Field<String> USERNAME = field("username", String.class);
     private static final Field<String> BRANCH_CODE = field("branch_code", String.class);
+    private static final Field<String> ACTOR_KIND = field("actor_kind", String.class);
     private static final Field<LocalDate> BUSINESS_DATE = field("business_date", LocalDate.class);
     private static final Field<OffsetDateTime> OCCURRED_AT = field("occurred_at", OffsetDateTime.class);
     private static final Field<String> ACTION = field("action", String.class);
@@ -55,6 +56,7 @@ class JooqAuditRecords {
         dsl.insertInto(AUDIT_RECORD)
                 .set(TENANT_ID, action.tenantId())
                 .set(USERNAME, action.username())
+                .set(ACTOR_KIND, action.actorKind().name())
                 .set(BRANCH_CODE, action.branchCode())
                 .set(BUSINESS_DATE, action.businessDate())
                 .set(OCCURRED_AT, OffsetDateTime.ofInstant(action.occurredAt(), ZoneOffset.UTC))

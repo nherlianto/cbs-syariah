@@ -24,6 +24,16 @@ spring:
           issuer-uri: ${CBS_OIDC_ISSUER:http://localhost:8180/realms/cbs}
           audiences: ${CBS_OIDC_AUDIENCE:cbs-api}
 
+# The staff directory writes through to Keycloak's Admin API as the confidential cbs-api-admin
+# client (ADR 0012). The secret has no default: it comes from the environment.
+cbs:
+  keycloak:
+    admin:
+      url: ${CBS_KEYCLOAK_URL:http://localhost:8180}
+      realm: ${CBS_KEYCLOAK_REALM:cbs}
+      client-id: ${CBS_KEYCLOAK_ADMIN_CLIENT_ID:cbs-api-admin}
+      client-secret: ${CBS_KEYCLOAK_ADMIN_SECRET}
+
 management:
   endpoints:
     web:
