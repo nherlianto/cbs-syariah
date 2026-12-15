@@ -1,0 +1,21 @@
+# Ledger structure: product subledgers, branch books joined by RAK, gapless journals
+
+ADR 0003 makes the ledger real-time and append-only. This records the shape of what it posts.
+
+**Product modules own the subledgers; the ledger owns the GL.** The balance of each tabungan, deposito and financing account lives in its product module's tables (`deposit`, `financing`), as ADR 0002 gives each module its own tables. The `ledger` module owns the chart of accounts, journal templates and journals. A module changes an account's balance and calls the ledger's posting API in the same transaction; each product's subledger total must equal its control account in the GL.
+
+**Every journal line carries a branch, and each branch's books balance on their own.** GL balances are kept per account and branch. When a journal touches two branches, such as a customer of branch 001 depositing cash at branch 002, the ledger adds RAK lines so that debits equal credits within each branch, not only across the bank. The bank-level trial balance is the sum of the branches, where RAK nets to zero. This is how BPRS accounting and OJK examination expect branches to work.
+
+**Journals post on the current business date only.** A journal carries its tenant's current business date and the wall-clock time. A mistake on an earlier date is corrected by a reversal and a new posting on today's date, so a closed date's balances never change. Journals posted by EOD carry the date being closed.
+
+**Journal numbers are gapless per tenant.** Each journal takes the next number from a counter row in the posting transaction, so a number is never skipped by a rolled-back posting and nobody has to explain a gap to an auditor. This serialises postings within one tenant for the moment the counter is held; at the expected load (ADR 0008) that costs little.
+
+**Reversals are whole, approved, and final.** A reversal offsets the entire original journal on today's business date and links to it. It is an Approval Request (ADR 0011). A journal can be reversed once, and a reversal cannot itself be reversed: the correct entry is posted again instead. A partial correction is an ordinary new journal.
+
+**The ledger never rounds.** Callers post `Money` amounts that are already rounded, each in a role from the journal template. When a calculation spread over many accounts leaves a remainder, such as a bagi hasil distribution, the caller posts it in the ROUNDING role, which the template maps to the rounding GL account. The ledger rejects a journal that does not balance rather than adjusting it.
+
+## Considered Options
+
+- **One generic account system in the ledger for every customer account.** It would centralise balances, but every product's rules would leak into the ledger, and the modules would no longer own their data.
+- **One GL for the whole bank, with branch only as a reporting tag.** Simpler, but branch trial balances and RAK would have to be reconstructed later by re-splitting every journal.
+- **Journal numbers from a database sequence.** Faster, but a rolled-back posting leaves a gap.
