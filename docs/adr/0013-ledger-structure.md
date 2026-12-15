@@ -8,6 +8,12 @@ ADR 0003 makes the ledger real-time and append-only. This records the shape of w
 
 **Journals post on the current business date only.** A journal carries its tenant's current business date and the wall-clock time. A mistake on an earlier date is corrected by a reversal and a new posting on today's date, so a closed date's balances never change. Journals posted by EOD carry the date being closed.
 
+**One posting call, templated by role.** A module posts by naming a transaction type, an idempotency key of its own choosing, a reference to its business record, and amounts by role, each with a branch. The journal template for that transaction type and the account's product maps each role to a debit or credit on a GL account, so code names roles and never GL accounts. Posting again with the same idempotency key returns the journal already posted instead of posting twice. Templates are versioned: a change takes effect from the next business date after maker-checker approval, each journal records the version it used, and old versions are kept.
+
+**The caller gives each line its branch; the ledger adds RAK.** A customer-account line posts to the account's home branch, and a cash line to the branch where the cash moved. When a journal's lines fall in more than one branch, the ledger adds the matching RAK lines itself. Only the teller module's deliberate inter-branch cash movements post RAK directly.
+
+**GL balances come from EOD snapshots.** There is no GL balance row updated on every posting, which would make busy accounts such as a branch's Kas Teller a lock every teller transaction waits on. EOD writes a balance per GL account, branch and business date; the current balance is the last snapshot plus the day's journal lines. Subledger balances, which withdrawals must check, are kept up to date with row locks in their modules. EOD compares each product's subledger total with its control account per branch, and a difference stops EOD: the business date does not advance until it is resolved.
+
 **Journal numbers are gapless per tenant.** Each journal takes the next number from a counter row in the posting transaction, so a number is never skipped by a rolled-back posting and nobody has to explain a gap to an auditor. This serialises postings within one tenant for the moment the counter is held; at the expected load (ADR 0008) that costs little.
 
 **Reversals are whole, approved, and final.** A reversal offsets the entire original journal on today's business date and links to it. It is an Approval Request (ADR 0011). A journal can be reversed once, and a reversal cannot itself be reversed: the correct entry is posted again instead. A partial correction is an ordinary new journal.
@@ -19,3 +25,4 @@ ADR 0003 makes the ledger real-time and append-only. This records the shape of w
 - **One generic account system in the ledger for every customer account.** It would centralise balances, but every product's rules would leak into the ledger, and the modules would no longer own their data.
 - **One GL for the whole bank, with branch only as a reporting tag.** Simpler, but branch trial balances and RAK would have to be reconstructed later by re-splitting every journal.
 - **Journal numbers from a database sequence.** Faster, but a rolled-back posting leaves a gap.
+- **A GL balance row updated on every posting.** Always current, but it serialises every posting to a busy account.

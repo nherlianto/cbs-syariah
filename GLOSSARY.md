@@ -169,6 +169,10 @@ _Avoid_: transaction (overloaded), voucher
 A new journal that exactly offsets an earlier one; the only way to correct a posted journal.
 _Avoid_: void, delete, edit
 
+**Transaction Type**:
+A kind of business event that moves money, such as a cash deposit to a tabungan; together with the product it selects the journal template.
+_Avoid_: transaction code, event type
+
 **Journal Template**:
 The configured rule for which GL accounts a given transaction type debits and credits.
 
