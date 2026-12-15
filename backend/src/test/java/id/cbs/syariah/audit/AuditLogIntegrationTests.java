@@ -627,6 +627,23 @@ class AuditLogIntegrationTests {
         assertThat(stored.get(1, String.class)).contains("[REDACTED]", "Staf Uji").doesNotContain("rahasia-baru");
     }
 
+    /** When the audit insert fails, neither the exception nor the log carries a published secret. */
+    @Test
+    void aSecretInAFailedAuditWriteReachesNoLog(CapturedOutput output) {
+        owner.execute("revoke insert on audit_record from " + TestDatabase.APP_ROLE);
+
+        assertThatThrownBy(() -> runAs(STAFF_A, () -> tx.executeWithoutResult(s -> events.publishEvent(new AuditableAction(
+                        "UJI_DICATAT", "UJI", "1", TENANT_A, "ujia.hq", "001", BUSINESS_DATE, Instant.now(),
+                        Map.of("password", "penanda-rahasia-lama"), Map.of("pin", "penanda-rahasia-baru"), null)))))
+                .isInstanceOf(DataAccessException.class)
+                .satisfies(e -> {
+                    for (Throwable t = e; t != null; t = t.getCause()) {
+                        assertThat(String.valueOf(t.getMessage())).doesNotContain("penanda-rahasia");
+                    }
+                });
+        assertThat(output.getAll()).doesNotContain("penanda-rahasia");
+    }
+
     /** A failed statement's error, which may be logged, does not carry the row's values from the server. */
     @Test
     void databaseErrorsCarryNoRowValues() {

@@ -44,6 +44,10 @@ class AuditableActionTests {
 
     @Test
     void whoWhereAndWhenAreRequired() {
+        assertThatThrownBy(() -> new AuditableAction(null, "Y", null, "ujia", "u", "001", BUSINESS_DATE, NOW, null, null, null))
+                .isInstanceOf(NullPointerException.class).hasMessageContaining("action");
+        assertThatThrownBy(() -> new AuditableAction("X", null, null, "ujia", "u", "001", BUSINESS_DATE, NOW, null, null, null))
+                .isInstanceOf(NullPointerException.class).hasMessageContaining("subjectType");
         assertThatThrownBy(() -> new AuditableAction("X", "Y", null, null, "u", "001", BUSINESS_DATE, NOW, null, null, null))
                 .isInstanceOf(NullPointerException.class).hasMessageContaining("tenantId");
         assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", null, "001", BUSINESS_DATE, NOW, null, null, null))
@@ -117,5 +121,59 @@ class AuditableActionTests {
                 .containsEntry("SECRET", "[REDACTED]")
                 .containsEntry("privateKey", "[REDACTED]")
                 .containsEntry("branchCode", "001");
+    }
+
+    @Test
+    void bankingAndSessionSecretsAreRedacted() {
+        var keys = List.of("pin", "newPin", "atm_pin", "otp", "otpCode", "cvv", "cvc", "Authorization", "bearer",
+                "cookie", "sessionId", "signingKey", "encryptionKey", "privkey");
+        var values = new HashMap<String, Object>();
+        keys.forEach(key -> values.put(key, "s3cr3t"));
+
+        var a = action(null, values, null);
+
+        keys.forEach(key -> assertThat(a.after()).as(key).containsEntry(key, "[REDACTED]"));
+    }
+
+    /** Short secret names match a whole word, so ordinary banking terms that contain them are kept. */
+    @Test
+    void wordsThatMerelyContainAShortSecretNameAreKept() {
+        var a = action(null, Map.of("pinjaman", "x", "shipping", "y", "spinner", "z", "otpimal", "w"), null);
+
+        assertThat(a.after()).containsEntry("pinjaman", "x").containsEntry("shipping", "y")
+                .containsEntry("spinner", "z").containsEntry("otpimal", "w");
+    }
+
+    @Test
+    void nestedKeysThatAreNotStringsAreMatchedByTheirText() {
+        enum Field { PASSWORD, FULL_NAME }
+        var a = action(null, Map.of("login", Map.of(Field.PASSWORD, "rahasia1", Field.FULL_NAME, "Staf Uji")), null);
+
+        assertThat(a.after().get("login")).isEqualTo(Map.of("PASSWORD", "[REDACTED]", "FULL_NAME", "Staf Uji"));
+    }
+
+    @Test
+    void nestingDeeperThanTheLimitIsRefused() {
+        Map<String, Object> deep = Map.of("leaf", "x");
+        for (int i = 0; i < 20; i++) {
+            deep = Map.of("n", deep);
+        }
+        Map<String, Object> tooDeep = deep;
+        assertThatThrownBy(() -> action(null, tooDeep, null)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("nested");
+
+        var cyclic = new HashMap<String, Object>();
+        cyclic.put("self", cyclic);
+        assertThatThrownBy(() -> action(null, cyclic, null)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void nestingUpToTheLimitIsKept() {
+        Map<String, Object> deep = Map.of("leaf", "x");
+        for (int i = 0; i < 10; i++) {
+            deep = Map.of("n", deep);
+        }
+
+        assertThat(action(null, deep, null).after()).isEqualTo(deep);
     }
 }

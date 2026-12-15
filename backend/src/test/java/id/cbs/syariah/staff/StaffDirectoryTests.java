@@ -105,6 +105,12 @@ class StaffDirectoryTests {
             assertThat(a.before()).isNull();
             assertThat(a.after()).isNull();
         }));
+        var viewed = (AuditableAction) events.get(0);
+        var listed = (AuditableAction) events.get(1);
+        assertThat(viewed.action()).isEqualTo("STAFF_MEMBER_VIEWED");
+        assertThat(viewed.subjectId()).isEqualTo(String.valueOf(id));
+        assertThat(listed.action()).isEqualTo("STAFF_MEMBER_LISTED");
+        assertThat(listed.subjectId()).isNull();
     }
 
     // AC2
