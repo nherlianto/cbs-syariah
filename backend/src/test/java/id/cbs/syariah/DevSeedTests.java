@@ -130,6 +130,50 @@ class DevSeedTests {
     }
 
     @Test
+    void eachTenantHasTheSyntheticChartOfAccountsAndTabunganTemplates() {
+        for (var tenant : TENANTS) {
+            var accounts = DATABASE.owner().fetch("select code, name from gl_account where tenant_id = ? order by code", tenant)
+                    .getValues("name", String.class);
+            assertThat(accounts).as("%s chart of accounts", tenant).containsExactly(
+                    "Kas", "Kas Teller", "Piutang Murabahah", "Rekening Antar Kantor (RAK)", "Tabungan Wadiah",
+                    "Tabungan Mudharabah", "Deposito Mudharabah", "Dana Kebajikan", "Pendapatan Margin Murabahah",
+                    "Selisih Pembulatan");
+            assertThat(DATABASE.owner().fetchValue("select code from gl_account where tenant_id = ? and purpose = 'RAK'", tenant))
+                    .isEqualTo("190.01");
+            var templates = DATABASE.owner().fetch("""
+                    select transaction_type || ' ' || product || ' ' || role || ' ' || side || ' ' || gl_account_code
+                    from journal_template_line where tenant_id = ? and version = 1
+                    order by transaction_type, product, side desc""", tenant).getValues(0, String.class);
+            assertThat(templates).as("%s templates", tenant).containsExactly(
+                    "TABUNGAN_CASH_DEPOSIT TABUNGAN_MUDHARABAH CASH DEBIT 101.02",
+                    "TABUNGAN_CASH_DEPOSIT TABUNGAN_MUDHARABAH CUSTOMER_ACCOUNT CREDIT 220.01",
+                    "TABUNGAN_CASH_DEPOSIT TABUNGAN_WADIAH CASH DEBIT 101.02",
+                    "TABUNGAN_CASH_DEPOSIT TABUNGAN_WADIAH CUSTOMER_ACCOUNT CREDIT 210.01",
+                    "TABUNGAN_CASH_WITHDRAWAL TABUNGAN_MUDHARABAH CUSTOMER_ACCOUNT DEBIT 220.01",
+                    "TABUNGAN_CASH_WITHDRAWAL TABUNGAN_MUDHARABAH CASH CREDIT 101.02",
+                    "TABUNGAN_CASH_WITHDRAWAL TABUNGAN_WADIAH CUSTOMER_ACCOUNT DEBIT 210.01",
+                    "TABUNGAN_CASH_WITHDRAWAL TABUNGAN_WADIAH CASH CREDIT 101.02");
+        }
+    }
+
+    /** The synthetic ledger is dev and test data only: marked as such and outside the production migrations. */
+    @Test
+    void theSyntheticLedgerIsMarkedNotForProductionAndOnlyInTheDevSeed() throws IOException {
+        var seed = Path.of("src/main/resources/db/dev/R__dev_seed_ledger.sql");
+        assertThat(Files.readString(seed)).contains("SYNTHETIC, NOT FOR PRODUCTION");
+        List<Path> migrations;
+        try (var files = Files.list(Path.of("src/main/resources/db/migration"))) {
+            migrations = files.toList();
+        }
+        assertThat(migrations).isNotEmpty();
+        for (var migration : migrations) {
+            assertThat(Files.readString(migration)).as(migration.toString())
+                    .doesNotContain("Kas Teller")
+                    .doesNotContain("TABUNGAN_CASH_DEPOSIT");
+        }
+    }
+
+    @Test
     void eachTenantHasABusinessDateAndTheBranchesItsStaffWorkAt() throws IOException {
         for (var tenant : TENANTS) {
             var hq = staff(tenant, tenant + ".hq1", "001", StaffRole.HQ);

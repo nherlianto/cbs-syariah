@@ -10,3 +10,6 @@ spring:
     password: ${CBS_DB_OWNER_PASSWORD:cbs}
     # Two dev tenants whose staff match the Keycloak realm import.
     locations: classpath:db/migration,classpath:db/dev
+    placeholders:
+      # The dev tenants that get the synthetic (not for production) COA and templates.
+      synthetic_ledger_tenants: bprsa,bprsb

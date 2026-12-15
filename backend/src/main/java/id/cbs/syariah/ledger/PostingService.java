@@ -1,0 +1,108 @@
+package id.cbs.syariah.ledger;
+
+import id.cbs.syariah.branch.Branches;
+import id.cbs.syariah.eod.BusinessDates;
+import id.cbs.syariah.security.CurrentStaff;
+import java.time.Clock;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Posts journals for the acting staff member's tenant (ADR 0003, ADR 0013). The tenant is never
+ * passed in: the caller's transaction is scoped to it, and row-level security keeps every other
+ * tenant's templates, journals and counter out of reach.
+ *
+ * <p>Everything that can reject a posting is checked before anything is written. A rejection also
+ * marks the caller's transaction rollback-only, so the caller's subledger change cannot commit
+ * without its journal even if the caller catches the exception.
+ */
+@Service
+class PostingService implements Ledger {
+
+    private final JooqJournalTemplates templates;
+    private final JooqJournals journals;
+    private final Branches branches;
+    private final BusinessDates businessDates;
+    private final Clock clock;
+
+    PostingService(JooqJournalTemplates templates, JooqJournals journals, Branches branches, BusinessDates businessDates,
+            Clock clock) {
+        this.templates = templates;
+        this.journals = journals;
+        this.branches = branches;
+        this.businessDates = businessDates;
+        this.clock = clock;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long post(Posting posting) {
+        var staff = CurrentStaff.get();
+        var posted = alreadyPosted(posting);
+        if (posted.isPresent()) {
+            return posted.get();
+        }
+        var today = businessDates.today();
+        var template = templates.inForce(posting.transactionType(), posting.product(), today)
+                .orElseThrow(() -> new PostingRejectedException("No journal template for " + posting.transactionType() + " "
+                        + posting.product() + " is in force on " + today));
+        var branchCodes = new LinkedHashSet<String>();
+        posting.amounts().forEach(amount -> branchCodes.add(amount.branchCode()));
+        for (var branchCode : branchCodes) {
+            if (!branches.exists(branchCode)) {
+                throw new PostingRejectedException("Branch " + branchCode + " is not a branch of this tenant");
+            }
+        }
+        var lines = JournalLines.build(template, templates.rakAccount(), posting.amounts());
+
+        // From here the tenant's counter is held until the caller's transaction ends.
+        long lastNumber = journals.lockCounter();
+        // A concurrent posting with the same key may have committed while this one waited for the counter.
+        posted = alreadyPosted(posting);
+        if (posted.isPresent()) {
+            return posted.get();
+        }
+        long number = lastNumber + 1;
+        journals.insert(new JooqJournals.NewJournal(number, today, clock.instant(), template, posting.idempotencyKey(),
+                posting.reference(), staff.username(), lines));
+        return number;
+    }
+
+    /**
+     * The journal already posted with this posting's key, when the posting is a retry of it: the same
+     * transaction type, product and reference, and the same amounts by role and branch, in order.
+     */
+    private Optional<Long> alreadyPosted(Posting posting) {
+        return journals.findByIdempotencyKey(posting.idempotencyKey()).map(journal -> {
+            if (!journal.transactionType().equals(posting.transactionType().code())
+                    || !journal.product().equals(posting.product())
+                    || !journal.reference().equals(posting.reference())
+                    || !sameAmounts(journal.lines(), posting.amounts())) {
+                throw new PostingRejectedException(
+                        "The idempotency key was already used for a different posting, journal " + journal.number());
+            }
+            return journal.number();
+        });
+    }
+
+    /** The caller's amounts are the journal's first lines; only the RAK lines the ledger added follow them. */
+    private static boolean sameAmounts(List<JooqJournals.PostedLine> lines, List<PostingAmount> amounts) {
+        if (lines.size() < amounts.size()) {
+            return false;
+        }
+        for (int i = 0; i < amounts.size(); i++) {
+            var line = lines.get(i);
+            var amount = amounts.get(i);
+            if (!line.role().equals(amount.role()) || !line.branchCode().equals(amount.branchCode())
+                    || line.amount().compareTo(amount.amount().amount()) != 0) {
+                return false;
+            }
+        }
+        return lines.subList(amounts.size(), lines.size()).stream()
+                .allMatch(line -> line.role().equals(JournalLines.RAK_ROLE));
+    }
+}
