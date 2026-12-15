@@ -47,7 +47,10 @@ class JooqJournals {
     private static final Field<BigDecimal> AMOUNT = field("amount", BigDecimal.class);
 
     /** What identifies a posting, to tell a retry from a different posting that reuses its key. */
-    record PostedJournal(long number, String transactionType, String product, String reference) {}
+    record PostedJournal(long number, String transactionType, String product, String reference, List<PostedLine> lines) {}
+
+    /** A posted line's role, branch and amount, in line order. */
+    record PostedLine(String role, String branchCode, BigDecimal amount) {}
 
     /** A journal to insert, with its lines. */
     record NewJournal(
@@ -64,7 +67,12 @@ class JooqJournals {
         return dsl.select(NUMBER, TRANSACTION_TYPE, PRODUCT, REFERENCE)
                 .from(JOURNAL)
                 .where(IDEMPOTENCY_KEY.eq(idempotencyKey))
-                .fetchOptional(r -> new PostedJournal(r.get(NUMBER), r.get(TRANSACTION_TYPE), r.get(PRODUCT), r.get(REFERENCE)));
+                .fetchOptional(r -> new PostedJournal(r.get(NUMBER), r.get(TRANSACTION_TYPE), r.get(PRODUCT), r.get(REFERENCE),
+                        dsl.select(ROLE, BRANCH_CODE, AMOUNT)
+                                .from(JOURNAL_LINE)
+                                .where(JOURNAL_NUMBER.eq(r.get(NUMBER)))
+                                .orderBy(LINE_NUMBER)
+                                .fetch(l -> new PostedLine(l.get(ROLE), l.get(BRANCH_CODE), l.get(AMOUNT)))));
     }
 
     /**

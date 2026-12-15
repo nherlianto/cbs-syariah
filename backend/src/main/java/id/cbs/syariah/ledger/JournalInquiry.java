@@ -7,6 +7,7 @@ import id.cbs.syariah.security.StaffUser;
 import java.time.Clock;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,11 +62,15 @@ class JournalInquiry {
         return result;
     }
 
+    /**
+     * The journal as the staff member may see it, or empty when it does not exist or has no line they
+     * may see. Both are audited, so that probing for other branches' journals leaves a trace.
+     */
     @Transactional
-    JournalView find(long number, StaffUser actor) {
+    Optional<JournalView> find(long number, StaffUser actor) {
         Objects.requireNonNull(actor, "actor");
-        var journal = queries.find(number, visibleBranch(actor)).orElseThrow(() -> new JournalNotFoundException(number));
-        audit("JOURNAL_VIEWED", String.valueOf(number), actor, null);
+        var journal = queries.find(number, visibleBranch(actor));
+        audit(journal.isPresent() ? "JOURNAL_VIEWED" : "JOURNAL_VIEW_NOT_FOUND", String.valueOf(number), actor, null);
         return journal;
     }
 

@@ -31,6 +31,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -224,7 +225,8 @@ class LedgerPostingIntegrationTests {
     void postingNeedsAStaffMemberOfTheTenant() {
         assertThatThrownBy(() -> callAsPlatformOperator("platform.op1",
                         () -> tx.execute(s -> ledger.post(wadiahDeposit("k1", "002", "002", "100")))))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("staff");
 
         assertThat(owner.fetchCount(org.jooq.impl.DSL.table("journal"))).isZero();
     }
@@ -260,6 +262,66 @@ class LedgerPostingIntegrationTests {
 
         assertThat(journals(TENANT_A)).hasSize(1);
         assertThat(counter(TENANT_A)).isEqualTo(1);
+    }
+
+    @Test
+    void reusingAKeyWithDifferentAmountsOrBranchesIsRejected() {
+        post(TELLER_A, wadiahDeposit("setoran-1", "002", "002", "100"));
+
+        for (var different : List.of(
+                wadiahDeposit("setoran-1", "002", "002", "100.01"),
+                wadiahDeposit("setoran-1", "002", "001", "100"),
+                deposit("TABUNGAN_WADIAH", "setoran-1", "TAB-setoran-1",
+                        new PostingAmount("CASH", "002", Money.of(60)), new PostingAmount("CASH", "002", Money.of(40)),
+                        new PostingAmount("CUSTOMER_ACCOUNT", "002", Money.of(100))))) {
+            assertThatThrownBy(() -> post(TELLER_A, different))
+                    .isInstanceOf(PostingRejectedException.class)
+                    .hasMessageContaining("idempotency key");
+        }
+
+        assertThat(journals(TENANT_A)).hasSize(1);
+        assertThat(lines(TENANT_A, 1).getValues("amount", BigDecimal.class))
+                .containsExactly(new BigDecimal("100.00"), new BigDecimal("100.00"));
+    }
+
+    @Test
+    void retryingAJournalWithRakLinesReturnsIt() {
+        long first = post(TELLER_A, wadiahDeposit("setoran-1", "002", "001", "100"));
+
+        assertThat(post(TELLER_A, wadiahDeposit("setoran-1", "002", "001", "100.00"))).isEqualTo(first);
+        assertThat(journals(TENANT_A)).hasSize(1);
+    }
+
+    @Test
+    void aRejectedPostingRollsBackTheCallersTransactionEvenWhenTheCallerCatchesIt() {
+        post(TELLER_A, wadiahDeposit("k1", "002", "002", "100"));
+
+        var rejected = List.<Posting>of(
+                deposit("TABUNGAN_WADIAH", "k2", "r2", new PostingAmount("CASH", "002", Money.of("100.00")),
+                        new PostingAmount("CUSTOMER_ACCOUNT", "002", Money.of("100.01"))),
+                deposit("DEPOSITO_MUDHARABAH", "k3", "r3", new PostingAmount("CASH", "002", Money.of(1)),
+                        new PostingAmount("CUSTOMER_ACCOUNT", "002", Money.of(1))),
+                wadiahDeposit("k4", "009", "002", "100"),
+                wadiahDeposit("k1", "002", "002", "999"));
+        for (var posting : rejected) {
+            var caught = new java.util.concurrent.atomic.AtomicReference<RuntimeException>();
+            // The caller swallows the rejection and tries to commit.
+            assertThatThrownBy(() -> runAs(TELLER_A, () -> tx.executeWithoutResult(s -> {
+                        try {
+                            ledger.post(posting);
+                        } catch (PostingRejectedException e) { // UnbalancedJournalException included
+                            caught.set(e);
+                        }
+                    })))
+                    .as(posting.idempotencyKey())
+                    .isInstanceOf(UnexpectedRollbackException.class);
+            assertThat(caught.get()).as(posting.idempotencyKey()).isNotNull();
+        }
+
+        assertThat(journals(TENANT_A)).hasSize(1);
+        assertThat(owner.fetchCount(org.jooq.impl.DSL.table("journal_line"))).isEqualTo(2);
+        assertThat(counter(TENANT_A)).isEqualTo(1);
+        assertThat(post(TELLER_A, wadiahDeposit("k5", "002", "002", "100"))).isEqualTo(2);
     }
 
     // AC5: what a journal carries; append-only
@@ -420,6 +482,8 @@ class LedgerPostingIntegrationTests {
                     .isInstanceOf(DataAccessException.class)
                     .rootCause().hasMessageContaining("journal_line_amount_check");
         }
+
+        assertThat(journals(TENANT_A)).isEmpty();
     }
 
     @Test
@@ -582,8 +646,21 @@ class LedgerPostingIntegrationTests {
         assertThatThrownBy(() -> runAs(TELLER_B, () -> tx.executeWithoutResult(s -> dsl.execute(
                         "insert into journal_line (journal_number, line_number, role, gl_account_code, branch_code, side, amount)"
                                 + " values (1, 3, 'CASH', '101.02', '002', 'DEBIT', 5), (1, 4, 'CUSTOMER_ACCOUNT', '210.01', '002', 'CREDIT', 5)"))))
-                .isInstanceOf(DataAccessException.class);
+                .isInstanceOf(DataAccessException.class)
+                .rootCause().hasMessageContaining("journal_line_journal_fkey");
         // Naming tenant A outright is refused by row-level security.
+        for (var sql : List.of(
+                "insert into journal (tenant_id, number, business_date, posted_at, transaction_type, product, template_version,"
+                        + " idempotency_key, reference, posted_by, line_count) values ('" + TENANT_A + "', 2, date '2020-01-02', now(),"
+                        + " 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', 1, 'asing', 'asing', 'ujlb.teller', 2)",
+                "insert into journal_line (tenant_id, journal_number, line_number, role, gl_account_code, branch_code, side, amount)"
+                        + " values ('" + TENANT_A + "', 1, 3, 'CASH', '101.02', '002', 'DEBIT', 5),"
+                        + " ('" + TENANT_A + "', 1, 4, 'CUSTOMER_ACCOUNT', '210.01', '002', 'CREDIT', 5)")) {
+            assertThatThrownBy(() -> runAs(TELLER_B, () -> tx.executeWithoutResult(s -> dsl.execute(sql))))
+                    .as(sql)
+                    .isInstanceOf(DataAccessException.class)
+                    .rootCause().hasMessageContaining("row-level security");
+        }
         assertThatThrownBy(() -> runAs(TELLER_B, () -> tx.executeWithoutResult(s -> dsl.execute(
                         "insert into journal_counter (tenant_id, last_number) values (?, 0)", TENANT_A))))
                 .isInstanceOf(DataAccessException.class)

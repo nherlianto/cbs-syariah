@@ -4,6 +4,7 @@ import static id.cbs.syariah.security.TestStaff.callAs;
 import static id.cbs.syariah.security.TestStaff.staff;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.groups.Tuple.tuple;
 
 import id.cbs.syariah.CbsSyariahApplication;
 import id.cbs.syariah.TestDatabase;
@@ -26,6 +27,7 @@ import net.jqwik.api.Assume;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.lifecycle.AfterContainer;
 import net.jqwik.api.lifecycle.BeforeContainer;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -83,16 +85,16 @@ class LedgerPostingProperties {
         return callAs(TELLER, () -> tx.execute(s -> ledger.post(posting)));
     }
 
-    record Line(String branch, String side, BigDecimal amount) {
+    record Line(String role, String branch, String side, BigDecimal amount) {
         BigDecimal signed() {
             return side.equals("DEBIT") ? amount : amount.negate();
         }
     }
 
     List<Line> savedLines(long number) {
-        return owner.fetch("select branch_code, side, amount from journal_line where tenant_id = ? and journal_number = ?",
-                        TENANT, number)
-                .map(r -> new Line(r.get(0, String.class), r.get(1, String.class), r.get(2, BigDecimal.class)));
+        return owner.fetch("select role, branch_code, side, amount from journal_line where tenant_id = ? and journal_number = ?"
+                                + " order by line_number", TENANT, number)
+                .map(r -> new Line(r.get(0, String.class), r.get(1, String.class), r.get(2, String.class), r.get(3, BigDecimal.class)));
     }
 
     List<Long> savedNumbers() {
@@ -112,7 +114,18 @@ class LedgerPostingProperties {
         long number = post(deposit("k", amounts));
 
         var lines = savedLines(number);
-        assertThat(lines).hasSizeGreaterThanOrEqualTo(amounts.size());
+        // The caller's amounts are saved as given, in order, on their template side; only RAK lines follow them.
+        assertThat(lines.subList(0, amounts.size()))
+                .extracting(Line::role, Line::branch, Line::side, l -> l.amount().stripTrailingZeros())
+                .containsExactlyElementsOf(amounts.stream().map(a -> tuple(a.role(), a.branchCode(),
+                        a.role().equals("CASH") ? "DEBIT" : "CREDIT", a.amount().amount().stripTrailingZeros())).toList());
+        var rakLines = lines.subList(amounts.size(), lines.size());
+        assertThat(rakLines).allSatisfy(l -> assertThat(l.role()).isEqualTo(JournalLines.RAK_ROLE));
+        boolean anyBranchUnbalanced = BRANCHES.stream().anyMatch(branch -> amounts.stream()
+                .filter(a -> a.branchCode().equals(branch))
+                .map(a -> a.role().equals("CASH") ? a.amount().amount() : a.amount().amount().negate())
+                .reduce(BigDecimal.ZERO, BigDecimal::add).signum() != 0);
+        assertThat(rakLines.isEmpty()).as("RAK lines exactly when a branch would not balance").isEqualTo(!anyBranchUnbalanced);
         assertThat(lines.stream().map(Line::signed).reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("0");
         for (var branch : BRANCHES) {
             assertThat(lines.stream().filter(l -> l.branch().equals(branch)).map(Line::signed).reduce(BigDecimal.ZERO, BigDecimal::add))
@@ -140,7 +153,8 @@ class LedgerPostingProperties {
                 .isEqualTo(before + 1);
     }
 
-    enum Outcome { COMMIT, ROLLBACK, REJECTED }
+    /** REJECTED fails before a number is taken; FAILS_AFTER fails in the caller after its number was taken. */
+    enum Outcome { COMMIT, ROLLBACK, REJECTED, FAILS_AFTER }
 
     @Property(tries = 15)
     void numbersStayGaplessAcrossConcurrentAndRolledBackPostings(@ForAll("outcomes") List<Outcome> outcomes) throws Exception {
@@ -188,12 +202,44 @@ class LedgerPostingProperties {
                     if (outcome == Outcome.ROLLBACK) {
                         s.setRollbackOnly();
                     }
+                    if (outcome == Outcome.FAILS_AFTER) {
+                        throw new CallerFailed();
+                    }
                     return number;
                 });
-            } catch (UnbalancedJournalException e) {
+            } catch (UnbalancedJournalException | CallerFailed e) {
                 return null;
             }
         });
+    }
+
+    /** The caller's own failure after the ledger posted, which rolls the posting back. */
+    static final class CallerFailed extends RuntimeException {}
+
+    @Property(tries = 10)
+    void concurrentRetriesWithOneKeyPostOneJournal(@ForAll @IntRange(min = 2, max = 8) int callers) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(callers);
+        try {
+            var start = new CountDownLatch(1);
+            var results = new ArrayList<Future<Long>>();
+            for (int i = 0; i < callers; i++) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    return post(deposit("satu-kunci", List.of(
+                            new PostingAmount("CASH", "002", Money.of(100)), new PostingAmount("CUSTOMER_ACCOUNT", "001", Money.of(100)))));
+                }));
+            }
+            start.countDown();
+            for (var result : results) {
+                assertThat(result.get(60, TimeUnit.SECONDS)).isEqualTo(1L);
+            }
+
+            assertThat(savedNumbers()).containsExactly(1L);
+            assertThat(rowCount("journal_line")).isEqualTo(4);
+            assertThat(counter()).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     static BigDecimal total(List<PostingAmount> amounts) {

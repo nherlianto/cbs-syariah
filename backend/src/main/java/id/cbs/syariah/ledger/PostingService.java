@@ -5,6 +5,7 @@ import id.cbs.syariah.eod.BusinessDates;
 import id.cbs.syariah.security.CurrentStaff;
 import java.time.Clock;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -15,8 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
  * passed in: the caller's transaction is scoped to it, and row-level security keeps every other
  * tenant's templates, journals and counter out of reach.
  *
- * <p>Everything that can reject a posting is checked before anything is written, so a rejected
- * posting leaves no trace even if the caller catches the exception and commits.
+ * <p>Everything that can reject a posting is checked before anything is written. A rejection also
+ * marks the caller's transaction rollback-only, so the caller's subledger change cannot commit
+ * without its journal even if the caller catches the exception.
  */
 @Service
 class PostingService implements Ledger {
@@ -70,16 +72,37 @@ class PostingService implements Ledger {
         return number;
     }
 
-    /** The journal already posted with this posting's key, when the posting is a retry of it. */
+    /**
+     * The journal already posted with this posting's key, when the posting is a retry of it: the same
+     * transaction type, product and reference, and the same amounts by role and branch, in order.
+     */
     private Optional<Long> alreadyPosted(Posting posting) {
         return journals.findByIdempotencyKey(posting.idempotencyKey()).map(journal -> {
             if (!journal.transactionType().equals(posting.transactionType().code())
                     || !journal.product().equals(posting.product())
-                    || !journal.reference().equals(posting.reference())) {
+                    || !journal.reference().equals(posting.reference())
+                    || !sameAmounts(journal.lines(), posting.amounts())) {
                 throw new PostingRejectedException(
                         "The idempotency key was already used for a different posting, journal " + journal.number());
             }
             return journal.number();
         });
+    }
+
+    /** The caller's amounts are the journal's first lines; only the RAK lines the ledger added follow them. */
+    private static boolean sameAmounts(List<JooqJournals.PostedLine> lines, List<PostingAmount> amounts) {
+        if (lines.size() < amounts.size()) {
+            return false;
+        }
+        for (int i = 0; i < amounts.size(); i++) {
+            var line = lines.get(i);
+            var amount = amounts.get(i);
+            if (!line.role().equals(amount.role()) || !line.branchCode().equals(amount.branchCode())
+                    || line.amount().compareTo(amount.amount().amount()) != 0) {
+                return false;
+            }
+        }
+        return lines.subList(amounts.size(), lines.size()).stream()
+                .allMatch(line -> line.role().equals(JournalLines.RAK_ROLE));
     }
 }

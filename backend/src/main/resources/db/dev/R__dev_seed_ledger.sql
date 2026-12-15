@@ -17,7 +17,11 @@ declare
     tenant text;
 begin
     foreach tenant in array string_to_array('${synthetic_ledger_tenants}', ',') loop
-        perform set_config('app.tenant_id', btrim(tenant), true);
+        tenant := btrim(tenant);
+        if tenant !~ '^[a-z][a-z0-9]{1,31}$' then
+            raise exception 'synthetic_ledger_tenants must list tenant codes, not %', quote_literal(tenant);
+        end if;
+        perform set_config('app.tenant_id', tenant, true);
 
         insert into gl_account (code, name, purpose) values
             ('101.01', 'Kas', null),

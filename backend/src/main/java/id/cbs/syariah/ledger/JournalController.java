@@ -45,7 +45,8 @@ class JournalController {
 
     @GetMapping("/{number}")
     JournalView find(@PathVariable long number, @AuthenticationPrincipal StaffUser staff) {
-        return inquiry.find(number, staff);
+        // Thrown after the inquiry's transaction committed, so the audit record of the attempt stays.
+        return inquiry.find(number, staff).orElseThrow(() -> new JournalNotFoundException(number));
     }
 
     private static String blankToNull(String value) {

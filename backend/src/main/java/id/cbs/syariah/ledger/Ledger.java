@@ -15,9 +15,15 @@ public interface Ledger {
      * branch balances. The journal carries the business date, the wall-clock time, the template
      * version, the reference and the acting staff member, and takes the tenant's next journal number.
      *
-     * <p>Posting again with an idempotency key the tenant has already used returns that journal's
-     * number and posts nothing. The number is held until the caller's transaction ends, so every other
-     * posting of the tenant waits for it; a rolled-back posting gives its number back.
+     * <p>Posting again with an idempotency key the tenant has already used, with the same transaction
+     * type, product, reference and amounts by role and branch, returns that journal's number and posts
+     * nothing; reusing the key for anything else is rejected. The number is held until the caller's
+     * transaction ends, so every other posting of the tenant waits for it; a rolled-back posting gives
+     * its number back. The caller's transaction must be READ COMMITTED (the default), so that a
+     * concurrent retry that committed while this posting waited for the number is seen.
+     *
+     * <p>The journal records who posted it, but the ledger writes no audit record: the calling module
+     * audits the business action (the deposit, the withdrawal) it posts for, in the same transaction.
      *
      * @return the number of the posted journal, or of the journal already posted with this key
      * @throws UnbalancedJournalException when debits do not equal credits; nothing is posted

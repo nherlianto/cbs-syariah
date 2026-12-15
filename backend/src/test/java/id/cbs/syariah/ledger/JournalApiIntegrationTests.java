@@ -3,6 +3,7 @@ package id.cbs.syariah.ledger;
 import static id.cbs.syariah.security.TestStaff.callAs;
 import static id.cbs.syariah.security.TestStaff.staff;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.groups.Tuple.tuple;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
@@ -20,7 +21,10 @@ import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
 import id.cbs.syariah.shared.Money;
 import id.cbs.syariah.staff.StaffTokens;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import org.jooq.DSLContext;
@@ -345,12 +349,17 @@ class JournalApiIntegrationTests {
     @Test
     void everyInquiryIsAuditedAsAView() throws Exception {
         postThreeJournals();
+        Instant before = Instant.now().truncatedTo(ChronoUnit.MICROS);
 
         list(TELLER_002, "from", "2020-01-02", "reference", "TAB/002", "glAccount", "190.01", "page", "0", "size", "5")
                 .andExpect(status().isOk());
         mvc.perform(get("/api/journals/{number}", 2).header("Authorization", HQ)).andExpect(status().isOk());
+        Instant after = Instant.now();
 
         var records = auditRecords();
+        assertThat(records.getValues("tenant_id", String.class)).containsOnly(TENANT_A);
+        assertThat(records.getValues("occurred_at", OffsetDateTime.class))
+                .allSatisfy(at -> assertThat(at.toInstant()).isBetween(before, after));
         assertThat(records.getValues("action", String.class)).containsExactly("JOURNAL_LISTED", "JOURNAL_VIEWED");
         assertThat(records.getValues("subject_type", String.class)).containsOnly("JOURNAL");
         assertThat(records.getValues("subject_id", String.class)).containsExactly(null, "2");
@@ -360,6 +369,32 @@ class JournalApiIntegrationTests {
         var criteria = owner.fetchSingle("select after->>'from', after->>'to', after->>'reference', after->>'glAccount',"
                 + " (after->>'page')::int, (after->>'size')::int from audit_record where action = 'JOURNAL_LISTED'");
         assertThat(criteria.intoList()).containsExactly("2020-01-02", null, "TAB/002", "190.01", 0, 5);
+    }
+
+    @Test
+    void aViewOfAJournalTheStaffMemberCannotSeeIsAuditedToo() throws Exception {
+        postThreeJournals();
+
+        // Journal 3 lies in branch 002 only; journal 99 does not exist. Both look the same to the caller.
+        mvc.perform(get("/api/journals/{number}", 3).header("Authorization", TELLER_001)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/journals/{number}", 99).header("Authorization", HQ)).andExpect(status().isNotFound());
+
+        var records = auditRecords();
+        assertThat(records).extracting(r -> r.get("action"), r -> r.get("subject_id"), r -> r.get("username"))
+                .containsExactly(tuple("JOURNAL_VIEW_NOT_FOUND", "3", "ujja.teller1"), tuple("JOURNAL_VIEW_NOT_FOUND", "99", "ujja.hq"));
+    }
+
+    @Test
+    void tenantBsInquiriesAreAuditedUnderTenantB() throws Exception {
+        postThreeJournals();
+
+        list(HQ_B).andExpect(status().isOk());
+        mvc.perform(get("/api/journals/{number}", 1).header("Authorization", HQ_B)).andExpect(status().isNotFound());
+
+        assertThat(auditRecords()).isEmpty();
+        assertThat(owner.fetch("select action, subject_id from audit_record where tenant_id = ? order by id", TENANT_B))
+                .extracting(r -> r.get(0), r -> r.get(1))
+                .containsExactly(tuple("JOURNAL_LISTED", null), tuple("JOURNAL_VIEW_NOT_FOUND", "1"));
     }
 
     // Read only
@@ -394,11 +429,14 @@ class JournalApiIntegrationTests {
     @Test
     void tenantBCannotReadTenantAsJournals() throws Exception {
         postThreeJournals();
+        postJournal(POSTER_B, "kb", "MILIK-B", "001", "001", 999);
 
-        list(HQ_B).andExpect(status().isOk()).andExpect(jsonPath("$.content").value(empty()))
-                .andExpect(jsonPath("$.totalElements").value(0));
-        mvc.perform(get("/api/journals/{number}", 1).header("Authorization", HQ_B)).andExpect(status().isNotFound());
+        list(HQ_B).andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].reference").value(contains("MILIK-B")))
+                .andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(get("/api/journals/{number}", 2).header("Authorization", HQ_B)).andExpect(status().isNotFound());
         list(HQ_B, "reference", "TAB/001").andExpect(jsonPath("$.content").value(empty()));
+        list(HQ_B, "from", "2020-01-02", "to", "2020-01-03").andExpect(jsonPath("$.content").value(empty()));
     }
 
     @Test
