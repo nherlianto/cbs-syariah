@@ -1,0 +1,85 @@
+package id.cbs.syariah.ledger;
+
+import id.cbs.syariah.branch.Branches;
+import id.cbs.syariah.eod.BusinessDates;
+import id.cbs.syariah.security.CurrentStaff;
+import java.time.Clock;
+import java.util.LinkedHashSet;
+import java.util.Optional;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Posts journals for the acting staff member's tenant (ADR 0003, ADR 0013). The tenant is never
+ * passed in: the caller's transaction is scoped to it, and row-level security keeps every other
+ * tenant's templates, journals and counter out of reach.
+ *
+ * <p>Everything that can reject a posting is checked before anything is written, so a rejected
+ * posting leaves no trace even if the caller catches the exception and commits.
+ */
+@Service
+class PostingService implements Ledger {
+
+    private final JooqJournalTemplates templates;
+    private final JooqJournals journals;
+    private final Branches branches;
+    private final BusinessDates businessDates;
+    private final Clock clock;
+
+    PostingService(JooqJournalTemplates templates, JooqJournals journals, Branches branches, BusinessDates businessDates,
+            Clock clock) {
+        this.templates = templates;
+        this.journals = journals;
+        this.branches = branches;
+        this.businessDates = businessDates;
+        this.clock = clock;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long post(Posting posting) {
+        var staff = CurrentStaff.get();
+        var posted = alreadyPosted(posting);
+        if (posted.isPresent()) {
+            return posted.get();
+        }
+        var today = businessDates.today();
+        var template = templates.inForce(posting.transactionType(), posting.product(), today)
+                .orElseThrow(() -> new PostingRejectedException("No journal template for " + posting.transactionType() + " "
+                        + posting.product() + " is in force on " + today));
+        var branchCodes = new LinkedHashSet<String>();
+        posting.amounts().forEach(amount -> branchCodes.add(amount.branchCode()));
+        for (var branchCode : branchCodes) {
+            if (!branches.exists(branchCode)) {
+                throw new PostingRejectedException("Branch " + branchCode + " is not a branch of this tenant");
+            }
+        }
+        var lines = JournalLines.build(template, templates.rakAccount(), posting.amounts());
+
+        // From here the tenant's counter is held until the caller's transaction ends.
+        long lastNumber = journals.lockCounter();
+        // A concurrent posting with the same key may have committed while this one waited for the counter.
+        posted = alreadyPosted(posting);
+        if (posted.isPresent()) {
+            return posted.get();
+        }
+        long number = lastNumber + 1;
+        journals.insert(new JooqJournals.NewJournal(number, today, clock.instant(), template, posting.idempotencyKey(),
+                posting.reference(), staff.username(), lines));
+        return number;
+    }
+
+    /** The journal already posted with this posting's key, when the posting is a retry of it. */
+    private Optional<Long> alreadyPosted(Posting posting) {
+        return journals.findByIdempotencyKey(posting.idempotencyKey()).map(journal -> {
+            if (!journal.transactionType().equals(posting.transactionType().code())
+                    || !journal.product().equals(posting.product())
+                    || !journal.reference().equals(posting.reference())) {
+                throw new PostingRejectedException(
+                        "The idempotency key was already used for a different posting, journal " + journal.number());
+            }
+            return journal.number();
+        });
+    }
+}
