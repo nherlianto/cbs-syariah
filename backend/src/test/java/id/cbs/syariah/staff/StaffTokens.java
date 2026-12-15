@@ -16,16 +16,16 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
 /**
  * Signs Keycloak-shaped access tokens with a throwaway key. A copy of the security module's
- * test helper, which is package-private there.
+ * test helper, which is package-private there. Other modules' API tests use this one.
  */
-final class StaffTokens {
+public final class StaffTokens {
 
-    static final String ISSUER = "http://keycloak.test/realms/cbs";
+    public static final String ISSUER = "http://keycloak.test/realms/cbs";
 
     private final RSAKey key;
     private final NimbusJwtEncoder encoder;
 
-    StaffTokens() {
+    public StaffTokens() {
         try {
             key = new RSAKeyGenerator(2048).keyID("test").generate();
         } catch (Exception e) {
@@ -34,7 +34,7 @@ final class StaffTokens {
         encoder = new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(key)));
     }
 
-    NimbusJwtDecoder decoder() {
+    public NimbusJwtDecoder decoder() {
         try {
             return NimbusJwtDecoder.withPublicKey(key.toRSAPublicKey()).build();
         } catch (Exception e) {
@@ -43,12 +43,12 @@ final class StaffTokens {
     }
 
     /** A bearer header value for a synthetic staff member of {@code tenant} at {@code branch} with the given realm roles. */
-    String bearer(String tenant, String username, String branch, String... realmRoles) {
+    public String bearer(String tenant, String username, String branch, String... realmRoles) {
         return bearerForAudience("cbs-api", tenant, username, branch, realmRoles);
     }
 
     /** Like {@link #bearer} but issued for another audience. A {@code null} tenant leaves the claim out. */
-    String bearerForAudience(String audience, String tenant, String username, String branch, String... realmRoles) {
+    public String bearerForAudience(String audience, String tenant, String username, String branch, String... realmRoles) {
         var claims = claims(audience, username, realmRoles).claim("branch", branch);
         if (tenant != null) {
             claims.claim("tenant", tenant);
@@ -57,7 +57,7 @@ final class StaffTokens {
     }
 
     /** A Platform Operator: the platform_operator role and no tenant or branch claim. */
-    String platformOperatorBearer(String username) {
+    public String platformOperatorBearer(String username) {
         return sign(claims("cbs-api", username, "platform_operator").build());
     }
 

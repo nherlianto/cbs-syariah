@@ -7,6 +7,11 @@ spring:
     url: ${CBS_DB_URL}
     username: ${CBS_DB_USER}
     password: ${CBS_DB_PASSWORD}
+    hikari:
+      data-source-properties:
+        # Leave the server's DETAIL out of error messages: it carries row values ("Failing row
+        # contains ...", "Key (email)=(...)") that would otherwise reach the logs.
+        logServerErrorDetail: false
   flyway:
     user: ${CBS_DB_OWNER_USER}
     password: ${CBS_DB_OWNER_PASSWORD}

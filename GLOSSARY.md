@@ -240,6 +240,10 @@ _Avoid_: dual control, four-eyes
 A sensitive action entered by a maker and waiting for a checker; it is Pending until a checker approves it or rejects it with a reason, the maker withdraws it, or it expires after a set number of business days.
 _Avoid_: pending change, ticket, approval (alone)
 
+**Audit Log**:
+The append-only record of every action a staff member takes, views and listings included, each with tenant, staff member, branch, business date, timestamp, subject, before and after values, and the Approval Request that applied it, if any.
+_Avoid_: activity log, history, trail (alone)
+
 ### Reporting
 
 **SLIK** (Sistem Layanan Informasi Keuangan):
