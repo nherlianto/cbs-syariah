@@ -18,6 +18,7 @@ class AuditLog {
 
     static final String SUBJECT_TYPE = "AUDIT_LOG";
     static final int MAX_PAGE_SIZE = 100;
+    static final int MAX_SUBJECT_LENGTH = 64;
 
     private final JooqAuditRecords records;
     private final BusinessDates businessDates;
@@ -37,6 +38,13 @@ class AuditLog {
         Objects.requireNonNull(actor, "actor");
         if (query.subjectId() != null && query.subjectType() == null) {
             throw new InvalidAuditQueryException("subjectType", "is required with subjectId");
+        }
+        // Longer values match no record (the columns are varchar(64)), and would bloat this read's own record.
+        if (query.subjectType() != null && query.subjectType().length() > MAX_SUBJECT_LENGTH) {
+            throw new InvalidAuditQueryException("subjectType", "must be at most " + MAX_SUBJECT_LENGTH + " characters");
+        }
+        if (query.subjectId() != null && query.subjectId().length() > MAX_SUBJECT_LENGTH) {
+            throw new InvalidAuditQueryException("subjectId", "must be at most " + MAX_SUBJECT_LENGTH + " characters");
         }
         if (query.from() != null && query.to() != null && query.from().isAfter(query.to())) {
             throw new InvalidAuditQueryException("to", "must not be before from");

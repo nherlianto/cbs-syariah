@@ -404,10 +404,10 @@ class AuditLogIntegrationTests {
                 .andExpect(status().isMethodNotAllowed());
         mvc.perform(delete("/api/audit").header("Authorization", HQ)).andExpect(status().isMethodNotAllowed());
         mvc.perform(put("/api/audit/{id}", id).header("Authorization", HQ).contentType(json).content("{}"))
-                .andExpect(status().is4xxClientError());
+                .andExpect(status().isNotFound());
         mvc.perform(patch("/api/audit/{id}", id).header("Authorization", HQ).contentType(json).content("{}"))
-                .andExpect(status().is4xxClientError());
-        mvc.perform(delete("/api/audit/{id}", id).header("Authorization", HQ)).andExpect(status().is4xxClientError());
+                .andExpect(status().isNotFound());
+        mvc.perform(delete("/api/audit/{id}", id).header("Authorization", HQ)).andExpect(status().isNotFound());
 
         assertThat(records(TENANT_A).getValues("action", String.class)).containsExactly("UJI_DICATAT");
     }
@@ -504,6 +504,8 @@ class AuditLogIntegrationTests {
     void invalidFiltersOrPagingAre400ProblemDetails() throws Exception {
         for (var params : List.of(
                 List.of("subjectId", "1"),
+                List.of("subjectType", "U".repeat(65)),
+                List.of("subjectType", "UJI", "subjectId", "1".repeat(65)),
                 List.of("from", "2020-01-03", "to", "2020-01-02"),
                 List.of("from", "kemarin"),
                 List.of("size", "0"),
@@ -519,9 +521,38 @@ class AuditLogIntegrationTests {
     }
 
     @Test
+    void filterErrorsNameTheField() throws Exception {
+        listAs(HQ, "subjectId", "1").andExpect(jsonPath("$.errors.subjectType").exists());
+        listAs(HQ, "subjectType", "", "subjectId", "1").andExpect(jsonPath("$.errors.subjectType").exists());
+        listAs(HQ, "from", "2020-01-03", "to", "2020-01-02").andExpect(jsonPath("$.errors.to").exists());
+        listAs(HQ, "subjectType", "U".repeat(65)).andExpect(jsonPath("$.errors.subjectType").exists());
+        listAs(HQ, "subjectType", "UJI", "subjectId", "1".repeat(65)).andExpect(jsonPath("$.errors.subjectId").exists());
+    }
+
+    @Test
+    void blankFiltersAreNoFilter() throws Exception {
+        insertRecord(TENANT_A, "A1", "UJI", "1", BUSINESS_DATE, Instant.parse("2020-01-02T01:00:00Z"));
+        insertRecord(TENANT_A, "A2", "LAIN", "2", BUSINESS_DATE, Instant.parse("2020-01-02T02:00:00Z"));
+
+        listAs(HQ, "subjectType", " ", "subjectId", "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].action").value(contains("A2", "A1")));
+    }
+
+    @Test
+    void aPageFarPastTheEndIsEmptyNotAnError() throws Exception {
+        insertRecord(TENANT_A, "A1", "UJI", "1", BUSINESS_DATE, Instant.parse("2020-01-02T01:00:00Z"));
+
+        listAs(HQ, "page", String.valueOf(Integer.MAX_VALUE), "size", "100")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").value(empty()))
+                .andExpect(jsonPath("$.totalElements").value(1));
+    }
+
+    @Test
     void pagingBoundariesAreAccepted() throws Exception {
         listAs(HQ, "page", "0", "size", "1").andExpect(status().isOk());
         listAs(HQ, "size", "100").andExpect(status().isOk());
+        listAs(HQ, "subjectType", "U".repeat(64), "subjectId", "1".repeat(64)).andExpect(status().isOk());
     }
 
     @Test
@@ -574,7 +605,7 @@ class AuditLogIntegrationTests {
         listAs(HQ).andExpect(status().isOk());
         listAs(TELLER).andExpect(status().isForbidden());
         owner.execute("revoke insert on audit_record from " + TestDatabase.APP_ROLE);
-        assertThatThrownBy(() -> listAs(HQ)).isNotNull();
+        assertThatThrownBy(() -> listAs(HQ)).rootCause().hasMessageContaining("permission denied for table audit_record");
 
         String hqToken = HQ.substring("Bearer ".length());
         String tellerToken = TELLER.substring("Bearer ".length());

@@ -84,6 +84,29 @@ class AuditableActionTests {
         assertThat(a.toString()).doesNotContain("rahasia1", "eyJ.abc", "s3cr3t", "k-123");
     }
 
+    /** A secret inside an object or array would slip past key-based redaction, so such values are refused. */
+    @Test
+    void valuesRedactionCannotLookInsideAreRefused() {
+        record Login(String username, String password) {}
+
+        assertThatThrownBy(() -> action(null, Map.of("login", new Login("u", "rahasia1")), null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("login")
+                .hasMessageNotContaining("rahasia1");
+        assertThatThrownBy(() -> action(Map.of("names", List.of((Object) new Object[] {"x"})), null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void scalarValuesAreKeptAsTheyAre() {
+        var a = action(null, Map.of("text", "x", "count", 2L, "amount", new java.math.BigDecimal("1.50"), "flag", true,
+                "date", BUSINESS_DATE, "at", NOW, "unit", java.time.temporal.ChronoUnit.DAYS), null);
+
+        assertThat(a.after()).containsEntry("count", 2L).containsEntry("amount", new java.math.BigDecimal("1.50"))
+                .containsEntry("flag", true).containsEntry("date", BUSINESS_DATE).containsEntry("at", NOW)
+                .containsEntry("unit", java.time.temporal.ChronoUnit.DAYS);
+    }
+
     @Test
     void redactionMatchesKeysIgnoringCaseAndSeparators() {
         var a = action(null, Map.of("Pass_Word", "a", "refresh-token", "b", "SECRET", "c", "privateKey", "d",
