@@ -272,6 +272,8 @@ class LedgerPostingIntegrationTests {
                 wadiahDeposit("setoran-1", "002", "002", "100.01"),
                 wadiahDeposit("setoran-1", "002", "001", "100"),
                 deposit("TABUNGAN_WADIAH", "setoran-1", "TAB-setoran-1",
+                        new PostingAmount("CUSTOMER_ACCOUNT", "002", Money.of(100)), new PostingAmount("CASH", "002", Money.of(100))),
+                deposit("TABUNGAN_WADIAH", "setoran-1", "TAB-setoran-1",
                         new PostingAmount("CASH", "002", Money.of(60)), new PostingAmount("CASH", "002", Money.of(40)),
                         new PostingAmount("CUSTOMER_ACCOUNT", "002", Money.of(100))))) {
             assertThatThrownBy(() -> post(TELLER_A, different))
@@ -290,6 +292,7 @@ class LedgerPostingIntegrationTests {
 
         assertThat(post(TELLER_A, wadiahDeposit("setoran-1", "002", "001", "100.00"))).isEqualTo(first);
         assertThat(journals(TENANT_A)).hasSize(1);
+        assertThat(counter(TENANT_A)).isEqualTo(1);
     }
 
     @Test
