@@ -33,7 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest
 class TenancyTests {
 
-    static final List<String> TENANT_TABLES = List.of("business_date", "branch", "staff_member");
+    static final List<String> TENANT_TABLES = List.of("business_date", "branch", "staff_member", "audit_record");
     static final StaffUser STAFF_A = staff("ujia", "ujia.teller1", "001", StaffRole.TELLER);
     static final StaffUser STAFF_B = staff("ujib", "ujib.teller1", "001", StaffRole.TELLER);
 
@@ -57,12 +57,17 @@ class TenancyTests {
         owner.execute("insert into branch (tenant_id, code, name) values ('ujia', '001', 'Kantor Pusat')");
         owner.execute("insert into staff_member (tenant_id, username, full_name, email, branch_code, status, created_at, updated_at)"
                 + " values ('ujia', 'ujia.teller1', 'Teller', 'teller1@ujia.test', '001', 'ACTIVE', now(), now())");
+        owner.execute("insert into audit_record (tenant_id, username, branch_code, business_date, occurred_at, action, subject_type)"
+                + " values ('ujia', 'ujia.teller1', '001', date '2020-01-02', now(), 'UJI_DICATAT', 'UJI')");
     }
 
     @AfterEach
     void cleanUp() {
         for (var table : TENANT_TABLES) {
-            owner.execute("delete from " + table + " where tenant_id in ('ujia', 'ujib')");
+            // audit_record is append-only even for its owner, who can only clear it whole.
+            owner.execute(table.equals("audit_record")
+                    ? "truncate audit_record"
+                    : "delete from " + table + " where tenant_id in ('ujia', 'ujib')");
         }
     }
 
@@ -132,7 +137,7 @@ class TenancyTests {
                 .isEqualTo("tenant_id"));
         assertThat(keys.getValues("index_name", String.class)).contains(
                 "business_date_pkey", "branch_pkey", "staff_member_pkey",
-                "staff_member_username_key", "staff_member_email_key");
+                "staff_member_username_key", "staff_member_email_key", "audit_record_pkey");
     }
 
     @Test
@@ -178,9 +183,9 @@ class TenancyTests {
         assertThat(setting).isEqualTo("ujia");
 
         assertThat(callAs(STAFF_A, () -> TENANT_TABLES.stream().map(this::countInTransaction).toList()))
-                .containsExactly(1, 1, 1);
+                .containsExactly(1, 1, 1, 1);
         assertThat(callAs(STAFF_B, () -> TENANT_TABLES.stream().map(this::countInTransaction).toList()))
-                .containsExactly(0, 0, 0);
+                .containsExactly(0, 0, 0, 0);
     }
 
     @Test
@@ -197,7 +202,7 @@ class TenancyTests {
 
     @Test
     void aTransactionWithoutATenantSeesNoRows() {
-        assertThat(TENANT_TABLES.stream().map(this::countInTransaction).toList()).containsExactly(0, 0, 0);
+        assertThat(TENANT_TABLES.stream().map(this::countInTransaction).toList()).containsExactly(0, 0, 0, 0);
     }
 
     /** A repository method that forgot @Transactional sees nothing, even for a logged-in staff member. */
@@ -206,7 +211,7 @@ class TenancyTests {
         List<Integer> counts = callAs(STAFF_A, () -> TENANT_TABLES.stream()
                 .map(table -> dsl.fetchCount(org.jooq.impl.DSL.table(table)))
                 .toList());
-        assertThat(counts).containsExactly(0, 0, 0);
+        assertThat(counts).containsExactly(0, 0, 0, 0);
     }
 
     /** ADR 0008: every table the application can touch is tenant-scoped, so a new one cannot slip through. */
@@ -241,7 +246,7 @@ class TenancyTests {
     @Test
     void aPlatformOperatorSeesNoTenantRows() {
         assertThat(callAsPlatformOperator("platform.op1", () -> TENANT_TABLES.stream().map(this::countInTransaction).toList()))
-                .containsExactly(0, 0, 0);
+                .containsExactly(0, 0, 0, 0);
     }
 
     @Test

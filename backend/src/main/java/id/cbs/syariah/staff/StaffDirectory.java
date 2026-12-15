@@ -5,6 +5,8 @@ import id.cbs.syariah.branch.Branches;
 import id.cbs.syariah.eod.BusinessDates;
 import id.cbs.syariah.security.StaffUser;
 import java.time.Clock;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.springframework.context.ApplicationEventPublisher;
@@ -53,18 +55,21 @@ class StaffDirectory {
             throw new DuplicateStaffMemberException("email");
         }
         long id = repository.insert(member, StaffStatus.ACTIVE, clock.instant());
-        audit("STAFF_MEMBER_CREATED", String.valueOf(id), actor);
+        var created = repository.findById(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
+        audit("STAFF_MEMBER_CREATED", String.valueOf(id), actor, null, auditValues(created));
         return id;
     }
 
-    @Transactional(readOnly = true)
+    // Reads are not read-only transactions: their audit record is written in the same transaction.
+
+    @Transactional
     StaffMember find(long id, StaffUser actor) {
         var member = repository.findById(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
-        audit("STAFF_MEMBER_VIEWED", String.valueOf(id), actor);
+        audit("STAFF_MEMBER_VIEWED", String.valueOf(id), actor, null, null);
         return member;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     StaffPage list(Optional<StaffStatus> status, int page, int size, StaffUser actor) {
         if (page < 0) {
             throw new InvalidStaffMemberException("page", "must be greater than or equal to 0");
@@ -73,7 +78,7 @@ class StaffDirectory {
             throw new InvalidStaffMemberException("size", "must be between 1 and " + MAX_PAGE_SIZE);
         }
         var result = repository.findPage(status, page, size);
-        audit("STAFF_MEMBER_LISTED", null, actor);
+        audit("STAFF_MEMBER_LISTED", null, actor, null, null);
         return result;
     }
 
@@ -90,8 +95,9 @@ class StaffDirectory {
             throw new DuplicateStaffMemberException("email");
         }
         repository.update(id, changes.fullName(), changes.email(), changes.branchCode(), clock.instant());
-        audit("STAFF_MEMBER_UPDATED", String.valueOf(id), actor);
-        return repository.findById(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
+        var updated = repository.findById(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
+        audit("STAFF_MEMBER_UPDATED", String.valueOf(id), actor, auditValues(current), auditValues(updated));
+        return updated;
     }
 
     private void requireKnownBranch(String branchCode) {
@@ -100,10 +106,24 @@ class StaffDirectory {
         }
     }
 
-    private void audit(String action, String subjectId, StaffUser actor) {
+    /** Published in the caller's transaction; the audit module saves it there or fails the action. */
+    private void audit(String action, String subjectId, StaffUser actor, Map<String, Object> before,
+            Map<String, Object> after) {
         Objects.requireNonNull(actor, "actor");
         events.publishEvent(new AuditableAction(
                 action, SUBJECT_TYPE, subjectId, actor.tenantId(), actor.username(), actor.branchCode(),
-                businessDates.today(), clock.instant()));
+                businessDates.today(), clock.instant(), before, after, null));
+    }
+
+    /** Every field of the entry; the directory holds no passwords or other secrets. */
+    private static Map<String, Object> auditValues(StaffMember member) {
+        var values = new LinkedHashMap<String, Object>();
+        values.put("id", member.id());
+        values.put("username", member.username());
+        values.put("fullName", member.fullName());
+        values.put("email", member.email());
+        values.put("branchCode", member.branchCode());
+        values.put("status", member.status().name());
+        return values;
     }
 }

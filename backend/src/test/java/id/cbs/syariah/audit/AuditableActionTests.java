@@ -1,0 +1,98 @@
+package id.cbs.syariah.audit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+/** The audit event (issue #6, AC2 and AC5). Test data is synthetic. */
+class AuditableActionTests {
+
+    static final LocalDate BUSINESS_DATE = LocalDate.of(2020, 1, 2);
+    static final Instant NOW = Instant.parse("2020-01-03T03:00:00Z");
+
+    static AuditableAction action(Map<String, Object> before, Map<String, Object> after, Long approvalRequestId) {
+        return new AuditableAction("STAFF_MEMBER_UPDATED", "STAFF_MEMBER", "7", "ujia", "ujia.hq", "002",
+                BUSINESS_DATE, NOW, before, after, approvalRequestId);
+    }
+
+    // AC2
+
+    @Test
+    void carriesBeforeAfterAndApprovalRequest() {
+        var a = action(Map.of("fullName", "Lama"), Map.of("fullName", "Baru"), 42L);
+
+        assertThat(a.tenantId()).isEqualTo("ujia");
+        assertThat(a.before()).isEqualTo(Map.of("fullName", "Lama"));
+        assertThat(a.after()).isEqualTo(Map.of("fullName", "Baru"));
+        assertThat(a.approvalRequestId()).isEqualTo(42L);
+    }
+
+    @Test
+    void beforeAfterAndApprovalRequestAreNullWhereTheyDoNotApply() {
+        var a = action(null, null, null);
+
+        assertThat(a.before()).isNull();
+        assertThat(a.after()).isNull();
+        assertThat(a.approvalRequestId()).isNull();
+    }
+
+    @Test
+    void whoWhereAndWhenAreRequired() {
+        assertThatThrownBy(() -> new AuditableAction("X", "Y", null, null, "u", "001", BUSINESS_DATE, NOW, null, null, null))
+                .isInstanceOf(NullPointerException.class).hasMessageContaining("tenantId");
+        assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", null, "001", BUSINESS_DATE, NOW, null, null, null))
+                .isInstanceOf(NullPointerException.class).hasMessageContaining("username");
+        assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", "u", null, BUSINESS_DATE, NOW, null, null, null))
+                .isInstanceOf(NullPointerException.class).hasMessageContaining("branchCode");
+        assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", "u", "001", null, NOW, null, null, null))
+                .isInstanceOf(NullPointerException.class).hasMessageContaining("businessDate");
+        assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", "u", "001", BUSINESS_DATE, null, null, null, null))
+                .isInstanceOf(NullPointerException.class).hasMessageContaining("occurredAt");
+    }
+
+    @Test
+    void beforeAndAfterAreCopiedSoTheEventCannotChangeAfterPublishing() {
+        var after = new HashMap<String, Object>();
+        after.put("fullName", "Baru");
+        var a = action(null, after, null);
+
+        after.put("fullName", "Diubah");
+
+        assertThat(a.after()).containsEntry("fullName", "Baru");
+        assertThatThrownBy(() -> a.after().put("x", "y")).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    // AC5
+
+    @Test
+    void secretsInBeforeAndAfterAreRedactedAtAnyDepth() {
+        var a = action(
+                Map.of("password", "rahasia1", "fullName", "Staf Uji"),
+                Map.of("credentials", Map.of("accessToken", "eyJ.abc", "clientSecret", "s3cr3t", "PIN_hint", "ok"),
+                        "history", List.of(Map.of("apiKey", "k-123", "note", "biasa"))),
+                null);
+
+        assertThat(a.before()).containsEntry("password", "[REDACTED]").containsEntry("fullName", "Staf Uji");
+        assertThat(a.after().get("credentials")).isEqualTo("[REDACTED]");
+        assertThat(a.after().get("history")).isEqualTo(List.of(Map.of("apiKey", "[REDACTED]", "note", "biasa")));
+        assertThat(a.toString()).doesNotContain("rahasia1", "eyJ.abc", "s3cr3t", "k-123");
+    }
+
+    @Test
+    void redactionMatchesKeysIgnoringCaseAndSeparators() {
+        var a = action(null, Map.of("Pass_Word", "a", "refresh-token", "b", "SECRET", "c", "privateKey", "d",
+                "branchCode", "001"), null);
+
+        assertThat(a.after()).containsEntry("Pass_Word", "[REDACTED]")
+                .containsEntry("refresh-token", "[REDACTED]")
+                .containsEntry("SECRET", "[REDACTED]")
+                .containsEntry("privateKey", "[REDACTED]")
+                .containsEntry("branchCode", "001");
+    }
+}

@@ -69,7 +69,42 @@ class StaffDirectoryTests {
         long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
 
         assertThat(events).containsExactly(new AuditableAction(
-                "STAFF_MEMBER_CREATED", "STAFF_MEMBER", String.valueOf(id), "ujia", "hq.uji", "002", BUSINESS_DATE, NOW));
+                "STAFF_MEMBER_CREATED", "STAFF_MEMBER", String.valueOf(id), "ujia", "hq.uji", "002", BUSINESS_DATE, NOW,
+                null,
+                Map.of("id", id, "username", "staf.uji01", "fullName", "Staf Uji", "email", "uji01@contoh.test",
+                        "branchCode", "001", "status", "ACTIVE"),
+                null));
+    }
+
+    @Test
+    void updatingAStaffMemberAuditsItBeforeAndAfter() {
+        long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+        events.clear();
+
+        directory.update(id, new StaffMemberChanges(null, "Nama Baru", "baru@contoh.test", "002"), HQ_ADMIN);
+
+        assertThat(events).singleElement().isInstanceOfSatisfying(AuditableAction.class, a -> {
+            assertThat(a.action()).isEqualTo("STAFF_MEMBER_UPDATED");
+            assertThat(a.before()).containsEntry("fullName", "Staf Uji").containsEntry("email", "uji01@contoh.test")
+                    .containsEntry("branchCode", "001");
+            assertThat(a.after()).containsEntry("fullName", "Nama Baru").containsEntry("email", "baru@contoh.test")
+                    .containsEntry("branchCode", "002").containsEntry("username", "staf.uji01");
+            assertThat(a.approvalRequestId()).isNull();
+        });
+    }
+
+    @Test
+    void viewingAndListingAuditNoBeforeOrAfter() {
+        long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+        events.clear();
+
+        directory.find(id, HQ_ADMIN);
+        directory.list(Optional.empty(), 0, 10, HQ_ADMIN);
+
+        assertThat(events).hasSize(2).allSatisfy(e -> assertThat(e).isInstanceOfSatisfying(AuditableAction.class, a -> {
+            assertThat(a.before()).isNull();
+            assertThat(a.after()).isNull();
+        }));
     }
 
     // AC2

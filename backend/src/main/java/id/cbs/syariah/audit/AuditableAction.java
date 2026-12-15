@@ -2,20 +2,33 @@ package id.cbs.syariah.audit;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Map;
 import java.util.Objects;
 
 /**
  * An action to be written to the audit log, published as an application event by the module
- * that performed it.
+ * that performed it, inside the transaction of that action. The audit module saves it in that same
+ * transaction, so if the audit write fails the action fails, and if the action rolls back so does
+ * its record. Publishing outside a transaction fails.
+ *
+ * <p>{@code before} and {@code after} are copied, and the value of any key that names a secret
+ * (password, token, secret, credential, API or private key) is replaced with {@value #REDACTED},
+ * at any depth. Publishers should still put only the fields that matter into them.
  *
  * @param action what happened, e.g. {@code STAFF_MEMBER_CREATED}
  * @param subjectType the kind of record acted on, e.g. {@code STAFF_MEMBER}
  * @param subjectId the record's id, or {@code null} for actions on many records such as a listing
- * @param tenantId the tenant the staff member who acted belongs to
+ * @param tenantId the tenant the staff member who acted belongs to; it must be the transaction's
+ *     tenant, or row-level security rejects the record and with it the action
  * @param username the staff member who acted
  * @param branchCode that staff member's branch
  * @param businessDate that tenant's business date when it happened
  * @param occurredAt the wall-clock time when it happened
+ * @param before the subject's relevant fields before a change, or {@code null} where nothing changed
+ *     or nothing existed before
+ * @param after the subject's relevant fields after a change, the criteria of a search, or {@code null}
+ * @param approvalRequestId the Approval Request (ADR 0011) whose approval applied this action, or
+ *     {@code null} when it needed none
  */
 public record AuditableAction(
         String action,
@@ -25,7 +38,13 @@ public record AuditableAction(
         String username,
         String branchCode,
         LocalDate businessDate,
-        Instant occurredAt) {
+        Instant occurredAt,
+        Map<String, Object> before,
+        Map<String, Object> after,
+        Long approvalRequestId) {
+
+    /** What a secret's value is replaced with. */
+    public static final String REDACTED = "[REDACTED]";
 
     public AuditableAction {
         Objects.requireNonNull(action, "action");
@@ -35,5 +54,7 @@ public record AuditableAction(
         Objects.requireNonNull(branchCode, "branchCode");
         Objects.requireNonNull(businessDate, "businessDate");
         Objects.requireNonNull(occurredAt, "occurredAt");
+        before = Redaction.redacted(before);
+        after = Redaction.redacted(after);
     }
 }
