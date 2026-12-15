@@ -23,8 +23,9 @@ import java.util.Objects;
  * @param subjectId the record's id, or {@code null} for actions on many records such as a listing
  * @param tenantId the tenant the staff member who acted belongs to; it must be the transaction's
  *     tenant, or row-level security rejects the record and with it the action
- * @param username the staff member who acted
- * @param branchCode that staff member's branch
+ * @param username the staff member who acted, or the Platform Operator who onboarded the tenant
+ * @param branchCode that staff member's branch; {@code null} only when a Platform Operator acted,
+ *     since Platform Operators belong to no tenant or branch
  * @param businessDate that tenant's business date when it happened
  * @param occurredAt the wall-clock time when it happened
  * @param before the subject's relevant fields before a change, or {@code null} where nothing changed
@@ -54,7 +55,6 @@ public record AuditableAction(
         Objects.requireNonNull(subjectType, "subjectType");
         Objects.requireNonNull(tenantId, "tenantId");
         Objects.requireNonNull(username, "username");
-        Objects.requireNonNull(branchCode, "branchCode");
         Objects.requireNonNull(businessDate, "businessDate");
         Objects.requireNonNull(occurredAt, "occurredAt");
         before = Redaction.redacted(before);

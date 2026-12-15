@@ -3,12 +3,21 @@ package id.cbs.syariah.staff;
 import id.cbs.syariah.audit.AuditableAction;
 import id.cbs.syariah.branch.Branches;
 import id.cbs.syariah.eod.BusinessDates;
+import id.cbs.syariah.security.PlatformOperator;
+import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
+import id.cbs.syariah.staff.StaffAccounts.StaffAccount;
 import java.time.Clock;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,35 +27,102 @@ import org.springframework.transaction.annotation.Transactional;
  * The tenant is never passed in: each transaction is scoped to it, and row-level security keeps
  * every other tenant's entries out of sight. Every call is published as an {@link AuditableAction}
  * on behalf of the acting staff member.
+ *
+ * <p>Creating or updating an entry writes through to the Staff Member's Keycloak user
+ * ({@link StaffAccounts}, ADR 0012) as the last step of the transaction, so if Keycloak fails the
+ * directory change and its audit record roll back. Usernames carry the tenant's prefix
+ * ({@code <tenant>.}), because Keycloak usernames are unique across the shared realm.
  */
 @Service
 class StaffDirectory {
 
     static final String SUBJECT_TYPE = "STAFF_MEMBER";
     static final int MAX_PAGE_SIZE = 100;
+    static final int MAX_USERNAME_LENGTH = 64;
+    /** How many HQ Staff Members the Platform Operator creates for a new tenant: enough for maker-checker. */
+    static final int FIRST_HQ_STAFF = 2;
+
+    /** Who acted, for the audit log. A Platform Operator has no branch. */
+    private record Actor(String tenantId, String username, String branchCode) {
+
+        static Actor of(StaffUser staff) {
+            Objects.requireNonNull(staff, "actor");
+            return new Actor(staff.tenantId(), staff.username(), staff.branchCode());
+        }
+    }
 
     private final StaffMemberRepository repository;
     private final Branches branches;
     private final BusinessDates businessDates;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final StaffAccounts accounts;
 
     StaffDirectory(
             StaffMemberRepository repository,
             Branches branches,
             BusinessDates businessDates,
             ApplicationEventPublisher events,
-            Clock clock) {
+            Clock clock,
+            StaffAccounts accounts) {
         this.repository = repository;
         this.branches = branches;
         this.businessDates = businessDates;
         this.events = events;
         this.clock = clock;
+        this.accounts = accounts;
     }
 
-    /** Adds an {@link StaffStatus#ACTIVE} staff member and returns its id. */
+    /**
+     * Adds an {@link StaffStatus#ACTIVE} staff member, creates their Keycloak user, and returns the
+     * id. The tenant prefix is added to the username unless it already has it.
+     */
     @Transactional
     long create(NewStaffMember member, StaffUser actor) {
+        var who = Actor.of(actor);
+        var created = insert(withTenantPrefix(member, who.tenantId()), who, businessDates.today());
+        accounts.create(who.tenantId(), List.of(StaffAccount.of(created, Set.of())));
+        return created.id();
+    }
+
+    /**
+     * Adds a new tenant's first two HQ Staff Members, on behalf of the Platform Operator, without
+     * approval (ADR 0012). Must run in a transaction scoped to {@code tenantId}
+     * ({@code PlatformTenantScope}); the tenant is used for the username prefix and the audit
+     * record, and row-level security rejects any write to another tenant.
+     *
+     * @throws UnknownTenantException when the tenant has not been set up
+     * @throws TenantHasHqStaffException once any Keycloak user of the tenant holds the HQ role
+     */
+    @Transactional
+    List<StaffMember> createFirstHqStaff(String tenantId, List<NewStaffMember> members, PlatformOperator operator) {
+        Objects.requireNonNull(operator, "operator");
+        LocalDate businessDate = businessDates.find().orElseThrow(UnknownTenantException::new);
+        if (members.size() != FIRST_HQ_STAFF) {
+            throw new InvalidStaffMemberException("members", "must be exactly " + FIRST_HQ_STAFF + " staff members");
+        }
+        var prefixed = members.stream().map(m -> withTenantPrefix(m, tenantId)).toList();
+        if (new HashSet<>(prefixed.stream().map(NewStaffMember::username).toList()).size() != prefixed.size()) {
+            throw new InvalidStaffMemberException("members", "usernames must differ");
+        }
+        if (new HashSet<>(prefixed.stream().map(m -> m.email().toLowerCase(Locale.ROOT)).toList()).size() != prefixed.size()) {
+            throw new InvalidStaffMemberException("members", "emails must differ");
+        }
+        // Serialises onboarding of this tenant until commit, so two requests cannot both pass the check.
+        repository.lockHqOnboarding();
+        if (accounts.tenantHasHqStaff(tenantId)) {
+            throw new TenantHasHqStaffException();
+        }
+        var who = new Actor(tenantId, operator.username(), null);
+        var created = new ArrayList<StaffMember>();
+        for (var member : prefixed) {
+            created.add(insert(member, who, businessDate));
+        }
+        accounts.create(tenantId, created.stream().map(m -> StaffAccount.of(m, Set.of(StaffRole.HQ))).toList());
+        return List.copyOf(created);
+    }
+
+    private StaffMember insert(NewStaffMember member, Actor who, LocalDate businessDate) {
         requireKnownBranch(member.branchCode());
         if (repository.existsByUsername(member.username())) {
             throw new DuplicateStaffMemberException("username");
@@ -56,8 +132,8 @@ class StaffDirectory {
         }
         long id = repository.insert(member, StaffStatus.ACTIVE, clock.instant());
         var created = repository.findById(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
-        audit("STAFF_MEMBER_CREATED", String.valueOf(id), actor, null, auditValues(created));
-        return id;
+        audit("STAFF_MEMBER_CREATED", String.valueOf(id), who, businessDate, null, auditValues(created));
+        return created;
     }
 
     // Reads are not read-only transactions: their audit record is written in the same transaction.
@@ -65,7 +141,7 @@ class StaffDirectory {
     @Transactional
     StaffMember find(long id, StaffUser actor) {
         var member = repository.findById(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
-        audit("STAFF_MEMBER_VIEWED", String.valueOf(id), actor, null, null);
+        audit("STAFF_MEMBER_VIEWED", String.valueOf(id), Actor.of(actor), businessDates.today(), null, null);
         return member;
     }
 
@@ -78,15 +154,20 @@ class StaffDirectory {
             throw new InvalidStaffMemberException("size", "must be between 1 and " + MAX_PAGE_SIZE);
         }
         var result = repository.findPage(status, page, size);
-        audit("STAFF_MEMBER_LISTED", null, actor, null, null);
+        audit("STAFF_MEMBER_LISTED", null, Actor.of(actor), businessDates.today(), null, null);
         return result;
     }
 
-    /** Changes full name, email and branch. The username and status are left as they are. */
+    /**
+     * Changes full name, email and branch, here and on the Keycloak user; a new branch also ends
+     * the Staff Member's Keycloak sessions. The username, tenant and status are left as they are.
+     */
     @Transactional
     StaffMember update(long id, StaffMemberChanges changes, StaffUser actor) {
+        var who = Actor.of(actor);
         var current = repository.findById(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
-        if (changes.username() != null && !changes.username().equals(current.username())) {
+        if (changes.username() != null
+                && !prefixed(changes.username(), who.tenantId()).equals(current.username())) {
             throw new InvalidStaffMemberException("username", "cannot be changed");
         }
         requireKnownBranch(changes.branchCode());
@@ -96,8 +177,34 @@ class StaffDirectory {
         }
         repository.update(id, changes.fullName(), changes.email(), changes.branchCode(), clock.instant());
         var updated = repository.findById(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
-        audit("STAFF_MEMBER_UPDATED", String.valueOf(id), actor, auditValues(current), auditValues(updated));
+        audit("STAFF_MEMBER_UPDATED", String.valueOf(id), who, businessDates.today(), auditValues(current),
+                auditValues(updated));
+        try {
+            accounts.update(who.tenantId(), StaffAccount.of(updated, Set.of()),
+                    !current.branchCode().equals(updated.branchCode()));
+        } catch (StaffAccountNotFoundException e) {
+            // No Keycloak user of this tenant has the username: answered as if the entry did not exist.
+            throw new StaffMemberNotFoundException(id);
+        }
         return updated;
+    }
+
+    /** The username with the tenant's prefix, which it keeps if it already has it. */
+    static String prefixed(String username, String tenantId) {
+        var prefix = tenantId + ".";
+        return username.startsWith(prefix) ? username : prefix + username;
+    }
+
+    private static NewStaffMember withTenantPrefix(NewStaffMember member, String tenantId) {
+        var username = prefixed(member.username(), tenantId);
+        if (username.equals(tenantId + ".")) {
+            throw new InvalidStaffMemberException("username", "must have a name after the tenant prefix");
+        }
+        if (username.length() > MAX_USERNAME_LENGTH) {
+            throw new InvalidStaffMemberException("username",
+                    "must be at most " + MAX_USERNAME_LENGTH + " characters including the tenant prefix");
+        }
+        return new NewStaffMember(username, member.fullName(), member.email(), member.branchCode());
     }
 
     private void requireKnownBranch(String branchCode) {
@@ -107,12 +214,11 @@ class StaffDirectory {
     }
 
     /** Published in the caller's transaction; the audit module saves it there or fails the action. */
-    private void audit(String action, String subjectId, StaffUser actor, Map<String, Object> before,
-            Map<String, Object> after) {
-        Objects.requireNonNull(actor, "actor");
+    private void audit(String action, String subjectId, Actor who, LocalDate businessDate,
+            Map<String, Object> before, Map<String, Object> after) {
         events.publishEvent(new AuditableAction(
-                action, SUBJECT_TYPE, subjectId, actor.tenantId(), actor.username(), actor.branchCode(),
-                businessDates.today(), clock.instant(), before, after, null));
+                action, SUBJECT_TYPE, subjectId, who.tenantId(), who.username(), who.branchCode(),
+                businessDate, clock.instant(), before, after, null));
     }
 
     /** Every field of the entry; the directory holds no passwords or other secrets. */

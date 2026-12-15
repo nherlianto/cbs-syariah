@@ -12,8 +12,10 @@ import org.springframework.transaction.TransactionDefinition;
  * comes from their token's {@code tenant} claim and nowhere else. Row-level security then shows and
  * accepts only that tenant's rows.
  *
- * <p>Without a staff member, as for a Platform Operator or an unauthenticated caller, the setting is
- * cleared, so the transaction sees no tenant rows. The setting is local to the transaction, so it
+ * <p>A Platform Operator's transactions are scoped to a tenant only inside
+ * {@link PlatformTenantScope#callInTenant}, which onboarding uses. Otherwise, without a staff member,
+ * as for a Platform Operator or an unauthenticated caller, the setting is cleared, so the
+ * transaction sees no tenant rows. The setting is local to the transaction, so it
  * never outlives it on a pooled connection; statements run outside a transaction see no rows either.
  */
 final class TenantScopedTransactionManager extends JdbcTransactionManager {
@@ -26,7 +28,9 @@ final class TenantScopedTransactionManager extends JdbcTransactionManager {
     protected void prepareTransactionalConnection(Connection connection, TransactionDefinition definition)
             throws SQLException {
         super.prepareTransactionalConnection(connection, definition);
-        String tenantId = CurrentStaff.find().map(StaffUser::tenantId).orElse("");
+        String tenantId = CurrentStaff.find().map(StaffUser::tenantId)
+                .or(PlatformTenantScope::current)
+                .orElse("");
         try (var statement = connection.prepareStatement("select set_config('app.tenant_id', ?, true)")) {
             statement.setString(1, tenantId);
             statement.execute();

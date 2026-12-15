@@ -53,12 +53,18 @@ class AuditableActionTests {
                 .isInstanceOf(NullPointerException.class).hasMessageContaining("tenantId");
         assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", null, "001", BUSINESS_DATE, NOW, null, null, null))
                 .isInstanceOf(NullPointerException.class).hasMessageContaining("username");
-        assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", "u", null, BUSINESS_DATE, NOW, null, null, null))
-                .isInstanceOf(NullPointerException.class).hasMessageContaining("branchCode");
         assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", "u", "001", null, NOW, null, null, null))
                 .isInstanceOf(NullPointerException.class).hasMessageContaining("businessDate");
         assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", "u", "001", BUSINESS_DATE, null, null, null, null))
                 .isInstanceOf(NullPointerException.class).hasMessageContaining("occurredAt");
+    }
+
+    /** A Platform Operator onboarding a tenant belongs to no branch (issue #12). */
+    @Test
+    void theBranchMayBeLeftOutForAPlatformOperator() {
+        var a = new AuditableAction("X", "Y", null, "ujia", "platform.op1", null, BUSINESS_DATE, NOW, null, null, null);
+
+        assertThat(a.branchCode()).isNull();
     }
 
     @Test
