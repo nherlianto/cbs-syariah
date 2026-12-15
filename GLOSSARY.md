@@ -169,11 +169,23 @@ _Avoid_: transaction (overloaded), voucher
 A new journal that exactly offsets an earlier one; the only way to correct a posted journal.
 _Avoid_: void, delete, edit
 
+**Transaction Type**:
+A kind of business event that moves money, such as a cash deposit to a tabungan; together with the product it selects the journal template.
+_Avoid_: transaction code, event type
+
 **Journal Template**:
 The configured rule for which GL accounts a given transaction type debits and credits.
 
 **Chart of Accounts** (COA):
 The bank's GL account structure, following PAPSI and the OJK BPRS reporting format.
+
+**Subledger**:
+A product's record of the balance of each of its customer accounts, kept by that product's module; its total must equal the product's control account.
+_Avoid_: sub-account, account master
+
+**Control Account**:
+The GL account that carries the total of one product's subledger, such as all tabungan wadiah balances.
+_Avoid_: summary account, mirror account
 
 **PAPSI** (Pedoman Akuntansi Perbankan Syariah Indonesia):
 The Indonesian sharia banking accounting guideline that the COA and accounting treatments follow.
