@@ -295,6 +295,31 @@ class LedgerPostingIntegrationTests {
         assertThat(counter(TENANT_A)).isEqualTo(1);
     }
 
+    /**
+     * Review of #23: a caller may post RAK itself (the teller's inter-branch cash movements, ADR 0013), so a
+     * caller's RAK line must not be mistaken for one the ledger added when a key is reused.
+     */
+    @Test
+    void reusingAKeyWithoutTheCallersOwnRakLineIsRejected() {
+        var interBranch = new TransactionType("UJI_KAS_ANTAR_KANTOR");
+        owner.execute("insert into journal_template (tenant_id, transaction_type, product, version, effective_from)"
+                + " values (?, 'UJI_KAS_ANTAR_KANTOR', 'KAS', 1, date '2020-01-01')", TENANT_A);
+        owner.execute("insert into journal_template_line (tenant_id, transaction_type, product, version, role, side, gl_account_code)"
+                + " values (?, 'UJI_KAS_ANTAR_KANTOR', 'KAS', 1, 'CASH', 'DEBIT', ?),"
+                + " (?, 'UJI_KAS_ANTAR_KANTOR', 'KAS', 1, 'RAK', 'CREDIT', ?)", TENANT_A, KAS_TELLER, TENANT_A, RAK);
+        post(TELLER_A, new Posting(interBranch, "KAS", "kirim-1", "KAS-1", List.of(
+                new PostingAmount("CASH", "002", Money.of(100)), new PostingAmount("RAK", "002", Money.of(100)))));
+
+        assertThatThrownBy(() -> post(TELLER_A, new Posting(interBranch, "KAS", "kirim-1", "KAS-1", List.of(
+                        new PostingAmount("CASH", "002", Money.of(100))))))
+                .isInstanceOf(PostingRejectedException.class)
+                .hasMessageContaining("idempotency key");
+        assertThat(post(TELLER_A, new Posting(interBranch, "KAS", "kirim-1", "KAS-1", List.of(
+                new PostingAmount("CASH", "002", Money.of(100)), new PostingAmount("RAK", "002", Money.of(100))))))
+                .isEqualTo(1);
+        assertThat(journals(TENANT_A)).hasSize(1);
+    }
+
     @Test
     void aRejectedPostingRollsBackTheCallersTransactionEvenWhenTheCallerCatchesIt() {
         post(TELLER_A, wadiahDeposit("k1", "002", "002", "100"));

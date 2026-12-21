@@ -89,20 +89,23 @@ class PostingService implements Ledger {
         });
     }
 
-    /** The caller's amounts are the journal's first lines; only the RAK lines the ledger added follow them. */
+    /**
+     * The journal's lines from the caller match the amounts, in order. Lines the ledger added are left out by
+     * their flag, not their role, since a caller may post a RAK role of its own.
+     */
     private static boolean sameAmounts(List<JooqJournals.PostedLine> lines, List<PostingAmount> amounts) {
-        if (lines.size() < amounts.size()) {
+        var callers = lines.stream().filter(line -> !line.addedByLedger()).toList();
+        if (callers.size() != amounts.size()) {
             return false;
         }
         for (int i = 0; i < amounts.size(); i++) {
-            var line = lines.get(i);
+            var line = callers.get(i);
             var amount = amounts.get(i);
             if (!line.role().equals(amount.role()) || !line.branchCode().equals(amount.branchCode())
                     || line.amount().compareTo(amount.amount().amount()) != 0) {
                 return false;
             }
         }
-        return lines.subList(amounts.size(), lines.size()).stream()
-                .allMatch(line -> line.role().equals(JournalLines.RAK_ROLE));
+        return true;
     }
 }

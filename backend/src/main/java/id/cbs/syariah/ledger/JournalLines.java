@@ -39,7 +39,7 @@ final class JournalLines {
                         + template.transactionType() + " " + template.product() + " version " + template.version());
             }
             lines.add(new JournalLine(lines.size() + 1, amount.role(), templateLine.glAccountCode(), amount.branchCode(),
-                    templateLine.side(), amount.amount()));
+                    templateLine.side(), amount.amount(), false));
             var signed = templateLine.side() == Side.DEBIT ? amount.amount().amount() : amount.amount().amount().negate();
             netByBranch.merge(amount.branchCode(), signed, BigDecimal::add);
         }
@@ -55,7 +55,7 @@ final class JournalLines {
                 if (branchNet.signum() != 0) {
                     // A branch with more debits gets a RAK credit, one with more credits a RAK debit.
                     var side = branchNet.signum() > 0 ? Side.CREDIT : Side.DEBIT;
-                    lines.add(new JournalLine(lines.size() + 1, RAK_ROLE, rak, branch, side, new Money(branchNet.abs())));
+                    lines.add(new JournalLine(lines.size() + 1, RAK_ROLE, rak, branch, side, new Money(branchNet.abs()), true));
                 }
             });
         }

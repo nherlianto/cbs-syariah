@@ -96,6 +96,8 @@ create table journal_line (
     branch_code     varchar(10)   not null,
     side            varchar(6)    not null check (side in ('DEBIT', 'CREDIT')),
     amount          numeric(19,2) not null check (amount > 0),
+    -- True for the RAK lines the ledger adds to balance each branch; false for the caller's own lines.
+    added_by_ledger boolean       not null default false,
     constraint journal_line_pkey primary key (tenant_id, journal_number, line_number),
     constraint journal_line_journal_fkey foreign key (tenant_id, journal_number)
         references journal (tenant_id, number),

@@ -45,12 +45,13 @@ class JooqJournals {
     private static final Field<String> BRANCH_CODE = field("branch_code", String.class);
     private static final Field<String> SIDE = field("side", String.class);
     private static final Field<BigDecimal> AMOUNT = field("amount", BigDecimal.class);
+    private static final Field<Boolean> ADDED_BY_LEDGER = field("added_by_ledger", Boolean.class);
 
     /** What identifies a posting, to tell a retry from a different posting that reuses its key. */
     record PostedJournal(long number, String transactionType, String product, String reference, List<PostedLine> lines) {}
 
-    /** A posted line's role, branch and amount, in line order. */
-    record PostedLine(String role, String branchCode, BigDecimal amount) {}
+    /** A posted line's role, branch and amount, in line order, and whether the ledger added it. */
+    record PostedLine(String role, String branchCode, BigDecimal amount, boolean addedByLedger) {}
 
     /** A journal to insert, with its lines. */
     record NewJournal(
@@ -68,11 +69,11 @@ class JooqJournals {
                 .from(JOURNAL)
                 .where(IDEMPOTENCY_KEY.eq(idempotencyKey))
                 .fetchOptional(r -> new PostedJournal(r.get(NUMBER), r.get(TRANSACTION_TYPE), r.get(PRODUCT), r.get(REFERENCE),
-                        dsl.select(ROLE, BRANCH_CODE, AMOUNT)
+                        dsl.select(ROLE, BRANCH_CODE, AMOUNT, ADDED_BY_LEDGER)
                                 .from(JOURNAL_LINE)
                                 .where(JOURNAL_NUMBER.eq(r.get(NUMBER)))
                                 .orderBy(LINE_NUMBER)
-                                .fetch(l -> new PostedLine(l.get(ROLE), l.get(BRANCH_CODE), l.get(AMOUNT)))));
+                                .fetch(l -> new PostedLine(l.get(ROLE), l.get(BRANCH_CODE), l.get(AMOUNT), l.get(ADDED_BY_LEDGER)))));
     }
 
     /**
@@ -109,10 +110,11 @@ class JooqJournals {
                 .set(LINE_COUNT, journal.lines().size())
                 .execute();
         // One statement, so the database checks the whole journal once (journal_line_balanced).
-        var insert = dsl.insertInto(JOURNAL_LINE, JOURNAL_NUMBER, LINE_NUMBER, ROLE, GL_ACCOUNT_CODE, BRANCH_CODE, SIDE, AMOUNT);
+        var insert = dsl.insertInto(JOURNAL_LINE, JOURNAL_NUMBER, LINE_NUMBER, ROLE, GL_ACCOUNT_CODE, BRANCH_CODE, SIDE, AMOUNT,
+                ADDED_BY_LEDGER);
         for (var line : journal.lines()) {
             insert = insert.values(journal.number(), line.lineNumber(), line.role(), line.glAccountCode(), line.branchCode(),
-                    line.side().name(), line.amount().amount());
+                    line.side().name(), line.amount().amount(), line.addedByLedger());
         }
         insert.execute();
     }
