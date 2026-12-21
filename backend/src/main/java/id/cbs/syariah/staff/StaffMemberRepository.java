@@ -20,4 +20,7 @@ interface StaffMemberRepository {
 
     /** A page in id order, optionally only staff members with the given status. */
     StaffPage findPage(Optional<StaffStatus> status, int page, int size);
+
+    /** Holds the current tenant's onboarding lock until the transaction ends. */
+    void lockHqOnboarding();
 }

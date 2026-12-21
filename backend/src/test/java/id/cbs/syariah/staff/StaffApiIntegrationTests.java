@@ -61,7 +61,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest
 @AutoConfigureMockMvc
 @RecordApplicationEvents
-@Import(StaffApiIntegrationTests.Tokens.class)
+@Import({StaffApiIntegrationTests.Tokens.class, InMemoryStaffAccounts.Config.class})
 class StaffApiIntegrationTests {
 
     @DynamicPropertySource
@@ -111,9 +111,14 @@ class StaffApiIntegrationTests {
     @Autowired
     ApplicationEvents events;
 
+    /** Stands in for Keycloak; KeycloakWriteThroughTests covers the real write-through. */
+    @Autowired
+    InMemoryStaffAccounts accounts;
+
     @BeforeEach
     void setUp() {
         cleanUp();
+        accounts.clear();
         owner.execute("insert into branch (tenant_id, code, name) values"
                 + " ('ujia', '001', 'Kantor Pusat A'), ('ujia', '002', 'Cabang Uji A'), ('ujib', '001', 'Kantor Pusat B')");
         owner.execute("insert into business_date (tenant_id, business_date) values ('ujia', ?), ('ujib', ?)",
@@ -185,7 +190,7 @@ class StaffApiIntegrationTests {
         mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id))
-                .andExpect(jsonPath("$.username").value("staf.uji01"))
+                .andExpect(jsonPath("$.username").value("ujia.staf.uji01"))
                 .andExpect(jsonPath("$.fullName").value("Staf Uji Satu"))
                 .andExpect(jsonPath("$.email").value("uji01@contoh.test"))
                 .andExpect(jsonPath("$.branchCode").value("001"))
@@ -320,7 +325,7 @@ class StaffApiIntegrationTests {
 
     @Test
     void valuesAtTheColumnLimitsAreStoredAndOneOverIs400() throws Exception {
-        String user64 = "u".repeat(64);
+        String user64 = "u".repeat(64 - "ujia.".length()); // 64 with the tenant prefix
         String name200 = "n".repeat(200);
         String domain248 = "a".repeat(63) + "." + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(56);
         String email254 = "uji01@" + domain248;
@@ -364,7 +369,7 @@ class StaffApiIntegrationTests {
 
         mvc.perform(get("/api/users").param("page", "1").param("size", "2").header("Authorization", HQ))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[*].username").value(contains("staf.uji03", "staf.uji04")))
+                .andExpect(jsonPath("$.content[*].username").value(contains("ujia.staf.uji03", "ujia.staf.uji04")))
                 .andExpect(jsonPath("$.page").value(1))
                 .andExpect(jsonPath("$.size").value(2))
                 .andExpect(jsonPath("$.totalElements").value(5));
@@ -387,11 +392,11 @@ class StaffApiIntegrationTests {
 
         mvc.perform(get("/api/users").param("status", "INACTIVE").header("Authorization", HQ))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[*].username").value(contains("staf.uji02")))
+                .andExpect(jsonPath("$.content[*].username").value(contains("ujia.staf.uji02")))
                 .andExpect(jsonPath("$.totalElements").value(1));
 
         mvc.perform(get("/api/users").param("status", "ACTIVE").header("Authorization", HQ))
-                .andExpect(jsonPath("$.content[*].username").value(contains("staf.uji01", "staf.uji03")))
+                .andExpect(jsonPath("$.content[*].username").value(contains("ujia.staf.uji01", "ujia.staf.uji03")))
                 .andExpect(jsonPath("$.totalElements").value(2));
     }
 
@@ -413,7 +418,7 @@ class StaffApiIntegrationTests {
 
         mvc.perform(get("/api/users").param("page", "0").param("size", "1").header("Authorization", HQ))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[*].username").value(contains("staf.uji01")));
+                .andExpect(jsonPath("$.content[*].username").value(contains("ujia.staf.uji01")));
         mvc.perform(get("/api/users").param("size", "100").header("Authorization", HQ))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(2));
@@ -458,14 +463,14 @@ class StaffApiIntegrationTests {
                         {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "002",
                          "status": "INACTIVE"}""")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.username").value("staf.uji01"))
+                .andExpect(jsonPath("$.username").value("ujia.staf.uji01"))
                 .andExpect(jsonPath("$.fullName").value("Nama Baru"))
                 .andExpect(jsonPath("$.email").value("baru@contoh.test"))
                 .andExpect(jsonPath("$.branchCode").value("002"))
                 .andExpect(jsonPath("$.status").value("ACTIVE"));
 
         mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
-                .andExpect(jsonPath("$.username").value("staf.uji01"))
+                .andExpect(jsonPath("$.username").value("ujia.staf.uji01"))
                 .andExpect(jsonPath("$.fullName").value("Nama Baru"))
                 .andExpect(jsonPath("$.email").value("baru@contoh.test"))
                 .andExpect(jsonPath("$.branchCode").value("002"))
@@ -485,7 +490,7 @@ class StaffApiIntegrationTests {
                 .andExpect(jsonPath("$.errors.username").exists());
 
         mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
-                .andExpect(jsonPath("$.username").value("staf.uji01"))
+                .andExpect(jsonPath("$.username").value("ujia.staf.uji01"))
                 .andExpect(jsonPath("$.fullName").value("Staf Uji"));
     }
 

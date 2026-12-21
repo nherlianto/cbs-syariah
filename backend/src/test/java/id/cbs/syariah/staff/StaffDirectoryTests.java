@@ -32,18 +32,23 @@ class StaffDirectoryTests {
 
     InMemoryStaffMembers repository;
     List<Object> events;
+    InMemoryStaffAccounts accounts;
+    Optional<LocalDate> businessDate;
     StaffDirectory directory;
 
     @BeforeEach
     void setUp() {
         repository = new InMemoryStaffMembers();
         events = new ArrayList<>();
+        accounts = new InMemoryStaffAccounts();
+        businessDate = Optional.of(BUSINESS_DATE);
         directory = new StaffDirectory(
                 repository,
                 code -> Set.of("001", "002").contains(code),
-                () -> BUSINESS_DATE,
+                () -> businessDate,
                 events::add,
-                Clock.fixed(NOW, ZoneId.of("Asia/Jakarta")));
+                Clock.fixed(NOW, ZoneId.of("Asia/Jakarta")),
+                accounts);
     }
 
     static NewStaffMember newMember(String username, String email) {
@@ -57,7 +62,7 @@ class StaffDirectoryTests {
         long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
 
         var member = directory.find(id, HQ_ADMIN);
-        assertThat(member.username()).isEqualTo("staf.uji01");
+        assertThat(member.username()).isEqualTo("ujia.staf.uji01");
         assertThat(member.fullName()).isEqualTo("Staf Uji");
         assertThat(member.email()).isEqualTo("uji01@contoh.test");
         assertThat(member.branchCode()).isEqualTo("001");
@@ -71,7 +76,7 @@ class StaffDirectoryTests {
         assertThat(events).containsExactly(new AuditableAction(
                 "STAFF_MEMBER_CREATED", "STAFF_MEMBER", String.valueOf(id), "ujia", "hq.uji", "002", BUSINESS_DATE, NOW,
                 null,
-                Map.of("id", id, "username", "staf.uji01", "fullName", "Staf Uji", "email", "uji01@contoh.test",
+                Map.of("id", id, "username", "ujia.staf.uji01", "fullName", "Staf Uji", "email", "uji01@contoh.test",
                         "branchCode", "001", "status", "ACTIVE"),
                 null));
     }
@@ -88,7 +93,7 @@ class StaffDirectoryTests {
             assertThat(a.before()).containsEntry("fullName", "Staf Uji").containsEntry("email", "uji01@contoh.test")
                     .containsEntry("branchCode", "001");
             assertThat(a.after()).containsEntry("fullName", "Nama Baru").containsEntry("email", "baru@contoh.test")
-                    .containsEntry("branchCode", "002").containsEntry("username", "staf.uji01");
+                    .containsEntry("branchCode", "002").containsEntry("username", "ujia.staf.uji01");
             assertThat(a.approvalRequestId()).isNull();
         });
     }
@@ -186,11 +191,12 @@ class StaffDirectoryTests {
         repository.setStatus(4, StaffStatus.INACTIVE);
 
         var firstActive = directory.list(Optional.of(StaffStatus.ACTIVE), 0, 2, HQ_ADMIN);
-        assertThat(firstActive.content()).extracting(StaffMember::username).containsExactly("staf.uji01", "staf.uji03");
+        assertThat(firstActive.content()).extracting(StaffMember::username)
+                .containsExactly("ujia.staf.uji01", "ujia.staf.uji03");
         assertThat(firstActive.totalElements()).isEqualTo(3);
 
         var secondActive = directory.list(Optional.of(StaffStatus.ACTIVE), 1, 2, HQ_ADMIN);
-        assertThat(secondActive.content()).extracting(StaffMember::username).containsExactly("staf.uji05");
+        assertThat(secondActive.content()).extracting(StaffMember::username).containsExactly("ujia.staf.uji05");
 
         var all = directory.list(Optional.empty(), 0, 10, HQ_ADMIN);
         assertThat(all.totalElements()).isEqualTo(5);
@@ -232,7 +238,7 @@ class StaffDirectoryTests {
         var updated = directory.update(id,
                 new StaffMemberChanges("staf.uji01", "Nama Baru", "baru@contoh.test", "002"), HQ_ADMIN);
 
-        assertThat(updated.username()).isEqualTo("staf.uji01");
+        assertThat(updated.username()).isEqualTo("ujia.staf.uji01");
         assertThat(updated.fullName()).isEqualTo("Nama Baru");
         assertThat(updated.email()).isEqualTo("baru@contoh.test");
         assertThat(updated.branchCode()).isEqualTo("002");
@@ -248,7 +254,179 @@ class StaffDirectoryTests {
                         new StaffMemberChanges("staf.lain", "Staf Uji", "uji01@contoh.test", "001"), HQ_ADMIN))
                 .isInstanceOfSatisfying(InvalidStaffMemberException.class,
                         e -> assertThat(e.fieldErrors()).containsOnlyKeys("username"));
-        assertThat(directory.find(id, HQ_ADMIN).username()).isEqualTo("staf.uji01");
+        assertThat(directory.find(id, HQ_ADMIN).username()).isEqualTo("ujia.staf.uji01");
+    }
+
+    // Issue #12: the tenant prefix and the Keycloak write-through
+
+    @Test
+    void theTenantPrefixIsAddedUnlessTheUsernameHasIt() {
+        long added = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+        long kept = directory.create(newMember("ujia.staf.uji02", "uji02@contoh.test"), HQ_ADMIN);
+        long otherTenantsPrefix = directory.create(newMember("ujib.staf.uji03", "uji03@contoh.test"), HQ_ADMIN);
+
+        assertThat(repository.rows.get(added).username()).isEqualTo("ujia.staf.uji01");
+        assertThat(repository.rows.get(kept).username()).isEqualTo("ujia.staf.uji02");
+        assertThat(repository.rows.get(otherTenantsPrefix).username()).isEqualTo("ujia.ujib.staf.uji03");
+    }
+
+    @Test
+    void theUsernameWithItsPrefixMustFitSixtyFourCharactersAndHaveANameAfterIt() {
+        String fits = "u".repeat(64 - "ujia.".length());
+
+        directory.create(newMember(fits, "uji01@contoh.test"), HQ_ADMIN);
+        assertThatThrownBy(() -> directory.create(newMember(fits + "u", "uji02@contoh.test"), HQ_ADMIN))
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class,
+                        e -> assertThat(e.fieldErrors()).containsOnlyKeys("username"));
+        assertThatThrownBy(() -> directory.create(newMember("ujia.", "uji03@contoh.test"), HQ_ADMIN))
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class,
+                        e -> assertThat(e.fieldErrors()).containsOnlyKeys("username"));
+        assertThat(repository.rows).hasSize(1);
+    }
+
+    @Test
+    void anUpdateMayRepeatTheUsernameWithOrWithoutItsPrefix() {
+        long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+
+        directory.update(id, new StaffMemberChanges("staf.uji01", "Nama", "uji01@contoh.test", "001"), HQ_ADMIN);
+        directory.update(id, new StaffMemberChanges("ujia.staf.uji01", "Nama", "uji01@contoh.test", "001"), HQ_ADMIN);
+
+        assertThat(repository.rows.get(id).username()).isEqualTo("ujia.staf.uji01");
+        assertThat(accounts.accounts).containsOnlyKeys("ujia.staf.uji01");
+        assertThatThrownBy(() -> directory.update(id,
+                        new StaffMemberChanges("ujib.staf.uji01", "Nama", "uji01@contoh.test", "001"), HQ_ADMIN))
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class,
+                        e -> assertThat(e.fieldErrors()).containsOnlyKeys("username"));
+    }
+
+    @Test
+    void everyActionOfAStaffMemberIsAuditedWithTheirBranch() {
+        long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+        directory.find(id, HQ_ADMIN);
+        directory.list(Optional.empty(), 0, 10, HQ_ADMIN);
+        directory.update(id, new StaffMemberChanges(null, "Nama", "uji01@contoh.test", "002"), HQ_ADMIN);
+
+        assertThat(events).hasSize(4).allSatisfy(e -> assertThat(e).isInstanceOfSatisfying(AuditableAction.class, a -> {
+            assertThat(a.branchCode()).isEqualTo(HQ_ADMIN.branchCode());
+            assertThat(a.actorKind()).isEqualTo(AuditableAction.ActorKind.STAFF);
+        }));
+    }
+
+    @Test
+    void creatingAStaffMemberCreatesTheirKeycloakUserInTheActorsTenantWithoutRoles() {
+        directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+
+        assertThat(accounts.accounts).containsOnlyKeys("ujia.staf.uji01");
+        var account = accounts.accounts.get("ujia.staf.uji01");
+        assertThat(account.tenantId()).isEqualTo("ujia");
+        assertThat(account.account()).isEqualTo(new StaffAccounts.StaffAccount(
+                "ujia.staf.uji01", "Staf Uji", "uji01@contoh.test", "001", Set.of()));
+    }
+
+    @Test
+    void updatingWritesThroughAndEndsSessionsOnlyWhenTheBranchChanges() {
+        long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+
+        directory.update(id, new StaffMemberChanges(null, "Nama Baru", "baru@contoh.test", "001"), HQ_ADMIN);
+        assertThat(accounts.sessionsEnded).isEmpty();
+        assertThat(accounts.accounts.get("ujia.staf.uji01").account().email()).isEqualTo("baru@contoh.test");
+
+        directory.update(id, new StaffMemberChanges(null, "Nama Baru", "baru@contoh.test", "002"), HQ_ADMIN);
+        assertThat(accounts.sessionsEnded).containsExactly("ujia.staf.uji01");
+        assertThat(accounts.accounts.get("ujia.staf.uji01").account().branchCode()).isEqualTo("002");
+    }
+
+    @Test
+    void anUpdateWhoseKeycloakUserIsNotInTheTenantIsNotFound() {
+        long id = directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN);
+        accounts.accounts.put("ujia.staf.uji01", new InMemoryStaffAccounts.Account("ujib",
+                accounts.accounts.get("ujia.staf.uji01").account()));
+
+        assertThatThrownBy(() -> directory.update(id,
+                        new StaffMemberChanges(null, "Nama Baru", "uji01@contoh.test", "002"), HQ_ADMIN))
+                .isInstanceOf(StaffMemberNotFoundException.class);
+    }
+
+    /**
+     * Keycloak is called last, after the row and its audit record are written, so its failure
+     * rolls both back in the real transaction.
+     */
+    @Test
+    void keycloakIsCalledAfterTheDirectoryAndAuditWritesSoItsFailureRollsThemBack() {
+        accounts.failNextCall = true;
+
+        assertThatThrownBy(() -> directory.create(newMember("staf.uji01", "uji01@contoh.test"), HQ_ADMIN))
+                .isInstanceOf(StaffAccountsUnavailableException.class);
+        assertThat(repository.rows).hasSize(1);
+        assertThat(events).extracting("action").containsExactly("STAFF_MEMBER_CREATED");
+        assertThat(accounts.accounts).isEmpty();
+    }
+
+    // Issue #12: the Platform Operator's first two HQ Staff Members
+
+    static final id.cbs.syariah.security.PlatformOperator OPERATOR =
+            new id.cbs.syariah.security.PlatformOperator("platform.op1", "Platform Op");
+
+    @Test
+    void theFirstHqStaffAreCreatedWithTheHqRoleAndAuditedForThePlatformOperator() {
+        var created = directory.createFirstHqStaff("ujia",
+                List.of(newMember("hq1", "hq1@contoh.test"), newMember("hq2", "hq2@contoh.test")), OPERATOR);
+
+        assertThat(created).extracting(StaffMember::username).containsExactly("ujia.hq1", "ujia.hq2");
+        assertThat(accounts.accounts).containsOnlyKeys("ujia.hq1", "ujia.hq2");
+        assertThat(accounts.accounts.values()).allSatisfy(a -> {
+            assertThat(a.tenantId()).isEqualTo("ujia");
+            assertThat(a.account().roles()).containsExactly(StaffRole.HQ);
+        });
+        assertThat(events).hasSize(2).allSatisfy(e -> assertThat(e).isInstanceOfSatisfying(AuditableAction.class, a -> {
+            assertThat(a.action()).isEqualTo("STAFF_MEMBER_CREATED");
+            assertThat(a.tenantId()).isEqualTo("ujia");
+            assertThat(a.username()).isEqualTo("platform.op1");
+            assertThat(a.branchCode()).isNull();
+            assertThat(a.actorKind()).isEqualTo(AuditableAction.ActorKind.PLATFORM_OPERATOR);
+            assertThat(a.businessDate()).isEqualTo(BUSINESS_DATE);
+            assertThat(a.approvalRequestId()).isNull();
+        }));
+    }
+
+    @Test
+    void theFirstHqStaffAreRefusedOnceTheTenantHasAnHqStaffMember() {
+        directory.createFirstHqStaff("ujia",
+                List.of(newMember("hq1", "hq1@contoh.test"), newMember("hq2", "hq2@contoh.test")), OPERATOR);
+        events.clear();
+
+        assertThatThrownBy(() -> directory.createFirstHqStaff("ujia",
+                        List.of(newMember("hq3", "hq3@contoh.test"), newMember("hq4", "hq4@contoh.test")), OPERATOR))
+                .isInstanceOf(TenantHasHqStaffException.class);
+        assertThat(repository.rows).hasSize(2);
+        assertThat(events).isEmpty();
+    }
+
+    @Test
+    void theFirstHqStaffNeedATenantThatHasBeenSetUp() {
+        businessDate = Optional.empty();
+
+        assertThatThrownBy(() -> directory.createFirstHqStaff("ujia",
+                        List.of(newMember("hq1", "hq1@contoh.test"), newMember("hq2", "hq2@contoh.test")), OPERATOR))
+                .isInstanceOf(UnknownTenantException.class);
+        assertThat(repository.rows).isEmpty();
+    }
+
+    @Test
+    void theFirstHqStaffAreExactlyTwoWithDifferentUsernamesAndEmails() {
+        assertThatThrownBy(() -> directory.createFirstHqStaff("ujia", List.of(newMember("hq1", "hq1@contoh.test")), OPERATOR))
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class, e -> assertThat(e.fieldErrors())
+                        .containsExactly(Map.entry("members", "must be exactly 2 staff members")));
+        assertThatThrownBy(() -> directory.createFirstHqStaff("ujia",
+                        List.of(newMember("hq1", "a@contoh.test"), newMember("ujia.hq1", "b@contoh.test")), OPERATOR))
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class, e -> assertThat(e.fieldErrors())
+                        .containsExactly(Map.entry("members", "usernames must differ")));
+        assertThatThrownBy(() -> directory.createFirstHqStaff("ujia",
+                        List.of(newMember("hq1", "a@contoh.test"), newMember("hq2", "A@Contoh.test")), OPERATOR))
+                .isInstanceOfSatisfying(InvalidStaffMemberException.class, e -> assertThat(e.fieldErrors())
+                        .containsExactly(Map.entry("members", "emails must differ")));
+        assertThat(repository.rows).isEmpty();
+        assertThat(accounts.accounts).isEmpty();
     }
 
     // Audit of reads (CLAUDE.md: viewing is an action too)
@@ -327,6 +505,9 @@ class StaffDirectoryTests {
             var content = matching.stream().skip((long) page * size).limit(size).toList();
             return new StaffPage(content, page, size, matching.size());
         }
+
+        @Override
+        public void lockHqOnboarding() {}
 
         void setStatus(long id, StaffStatus status) {
             var m = rows.get(id);

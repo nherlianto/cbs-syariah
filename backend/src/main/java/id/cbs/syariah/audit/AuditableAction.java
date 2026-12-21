@@ -23,8 +23,9 @@ import java.util.Objects;
  * @param subjectId the record's id, or {@code null} for actions on many records such as a listing
  * @param tenantId the tenant the staff member who acted belongs to; it must be the transaction's
  *     tenant, or row-level security rejects the record and with it the action
- * @param username the staff member who acted
- * @param branchCode that staff member's branch
+ * @param username the staff member who acted, or the Platform Operator who onboarded the tenant
+ * @param branchCode that staff member's branch; {@code null} exactly when a Platform Operator acted,
+ *     since Platform Operators belong to no tenant or branch
  * @param businessDate that tenant's business date when it happened
  * @param occurredAt the wall-clock time when it happened
  * @param before the subject's relevant fields before a change, or {@code null} where nothing changed
@@ -32,6 +33,7 @@ import java.util.Objects;
  * @param after the subject's relevant fields after a change, the criteria of a search, or {@code null}
  * @param approvalRequestId the Approval Request (ADR 0011) whose approval applied this action, or
  *     {@code null} when it needed none
+ * @param actorKind who acted: a staff member of the tenant, or a Platform Operator onboarding it
  */
 public record AuditableAction(
         String action,
@@ -44,20 +46,48 @@ public record AuditableAction(
         Instant occurredAt,
         Map<String, Object> before,
         Map<String, Object> after,
-        Long approvalRequestId) {
+        Long approvalRequestId,
+        ActorKind actorKind) {
 
     /** What a secret's value is replaced with. */
     public static final String REDACTED = "[REDACTED]";
+
+    /** Who acted. Only a Platform Operator's action has no branch. */
+    public enum ActorKind {
+        STAFF,
+        PLATFORM_OPERATOR
+    }
 
     public AuditableAction {
         Objects.requireNonNull(action, "action");
         Objects.requireNonNull(subjectType, "subjectType");
         Objects.requireNonNull(tenantId, "tenantId");
         Objects.requireNonNull(username, "username");
-        Objects.requireNonNull(branchCode, "branchCode");
+        Objects.requireNonNull(actorKind, "actorKind");
+        if (actorKind == ActorKind.STAFF) {
+            Objects.requireNonNull(branchCode, "branchCode");
+        } else if (branchCode != null) {
+            throw new IllegalArgumentException("A Platform Operator's action has no branch");
+        }
         Objects.requireNonNull(businessDate, "businessDate");
         Objects.requireNonNull(occurredAt, "occurredAt");
         before = Redaction.redacted(before);
         after = Redaction.redacted(after);
+    }
+
+    /** A staff member's action, which always carries their branch. */
+    public AuditableAction(String action, String subjectType, String subjectId, String tenantId, String username,
+            String branchCode, LocalDate businessDate, Instant occurredAt, Map<String, Object> before,
+            Map<String, Object> after, Long approvalRequestId) {
+        this(action, subjectType, subjectId, tenantId, username, branchCode, businessDate, occurredAt, before, after,
+                approvalRequestId, ActorKind.STAFF);
+    }
+
+    /** A Platform Operator's action inside the tenant they are onboarding, which has no branch. */
+    public static AuditableAction byPlatformOperator(String action, String subjectType, String subjectId,
+            String tenantId, String username, LocalDate businessDate, Instant occurredAt, Map<String, Object> before,
+            Map<String, Object> after) {
+        return new AuditableAction(action, subjectType, subjectId, tenantId, username, null, businessDate, occurredAt,
+                before, after, null, ActorKind.PLATFORM_OPERATOR);
     }
 }

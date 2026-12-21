@@ -21,6 +21,7 @@ import com.jayway.jsonpath.JsonPath;
 import id.cbs.syariah.TestDatabase;
 import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
+import id.cbs.syariah.staff.InMemoryStaffAccounts;
 import id.cbs.syariah.staff.StaffTokens;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -75,7 +76,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 // the application's logging, so it is off here and the captured output is the application's alone.
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ExtendWith(OutputCaptureExtension.class)
-@Import(AuditLogIntegrationTests.Tokens.class)
+@Import({AuditLogIntegrationTests.Tokens.class, InMemoryStaffAccounts.Config.class})
 class AuditLogIntegrationTests {
 
     @DynamicPropertySource
@@ -227,7 +228,7 @@ class AuditLogIntegrationTests {
                 + " after->>'email' as email, after->>'status' as status from audit_record"
                 + " where action = 'STAFF_MEMBER_CREATED'");
         assertThat(created.get("no_before", Boolean.class)).isTrue();
-        assertThat(created.get("username", String.class)).isEqualTo("staf.uji01");
+        assertThat(created.get("username", String.class)).isEqualTo("ujia.staf.uji01");
         assertThat(created.get("email", String.class)).isEqualTo("uji01@contoh.test");
         assertThat(created.get("status", String.class)).isEqualTo("ACTIVE");
 
@@ -265,7 +266,7 @@ class AuditLogIntegrationTests {
         // The create and the update were rolled back with their audit records.
         assertThat(owner.fetch("select username || ':' || full_name from staff_member where tenant_id = 'ujia'")
                         .getValues(0, String.class))
-                .containsExactly("staf.uji01:Staf Uji");
+                .containsExactly("ujia.staf.uji01:Staf Uji");
         assertThat(records(TENANT_A).getValues("action", String.class)).containsExactly("STAFF_MEMBER_CREATED");
     }
 
@@ -660,6 +661,28 @@ class AuditLogIntegrationTests {
                     }
                 })
                 .rootCause().hasMessageContaining("staff_member_email_key");
+    }
+
+    /** Only a Platform Operator's record may have no branch (issue #12); the table enforces it too. */
+    @Test
+    void onlyAPlatformOperatorsRecordMayLackABranch() {
+        runAs(STAFF_A, () -> tx.executeWithoutResult(s -> events.publishEvent(AuditableAction.byPlatformOperator(
+                "UJI_DICATAT", "UJI", "1", TENANT_A, "platform.op1", BUSINESS_DATE, Instant.now(), null, null))));
+        assertThat(records(TENANT_A)).singleElement().satisfies(r -> {
+            assertThat(r.get("branch_code")).isNull();
+            assertThat(r.get("actor_kind", String.class)).isEqualTo("PLATFORM_OPERATOR");
+        });
+
+        var refused = Map.of(
+                "'STAFF', null", "audit_record_actor_branch_check",
+                "'PLATFORM_OPERATOR', '001'", "audit_record_actor_branch_check",
+                "'LAINNYA', null", "audit_record_actor_kind_check");
+        refused.forEach((values, constraint) ->
+            assertThatThrownBy(() -> owner.execute("insert into audit_record (tenant_id, username, actor_kind, branch_code,"
+                    + " business_date, occurred_at, action, subject_type) values ('ujia', 'u', " + values
+                    + ", date '2020-01-02', now(), 'X', 'Y')"))
+                    .as(values).isInstanceOf(org.jooq.exception.DataAccessException.class)
+                    .hasMessageContaining(constraint));
     }
 
     // AC6: tenant isolation

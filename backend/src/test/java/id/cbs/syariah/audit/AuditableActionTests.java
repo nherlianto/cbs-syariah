@@ -53,12 +53,30 @@ class AuditableActionTests {
                 .isInstanceOf(NullPointerException.class).hasMessageContaining("tenantId");
         assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", null, "001", BUSINESS_DATE, NOW, null, null, null))
                 .isInstanceOf(NullPointerException.class).hasMessageContaining("username");
-        assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", "u", null, BUSINESS_DATE, NOW, null, null, null))
-                .isInstanceOf(NullPointerException.class).hasMessageContaining("branchCode");
         assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", "u", "001", null, NOW, null, null, null))
                 .isInstanceOf(NullPointerException.class).hasMessageContaining("businessDate");
         assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", "u", "001", BUSINESS_DATE, null, null, null, null))
                 .isInstanceOf(NullPointerException.class).hasMessageContaining("occurredAt");
+    }
+
+    @Test
+    void aStaffMembersActionNeedsTheirBranch() {
+        assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", "u", null, BUSINESS_DATE, NOW, null, null, null))
+                .isInstanceOf(NullPointerException.class).hasMessageContaining("branchCode");
+        assertThat(action(null, null, null).actorKind()).isEqualTo(AuditableAction.ActorKind.STAFF);
+    }
+
+    /** A Platform Operator onboarding a tenant belongs to no branch (issue #12). */
+    @Test
+    void aPlatformOperatorsActionHasNoBranch() {
+        var a = AuditableAction.byPlatformOperator("X", "Y", "7", "ujia", "platform.op1", BUSINESS_DATE, NOW, null, Map.of("a", 1));
+
+        assertThat(a.branchCode()).isNull();
+        assertThat(a.actorKind()).isEqualTo(AuditableAction.ActorKind.PLATFORM_OPERATOR);
+        assertThat(a.username()).isEqualTo("platform.op1");
+        assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", "platform.op1", "001", BUSINESS_DATE, NOW,
+                null, null, null, AuditableAction.ActorKind.PLATFORM_OPERATOR))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("branch");
     }
 
     @Test

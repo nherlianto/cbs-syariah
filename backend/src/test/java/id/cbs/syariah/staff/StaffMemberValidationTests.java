@@ -70,6 +70,32 @@ class StaffMemberValidationTests {
                 .containsExactly("username");
     }
 
+    /** Review of #24: Keycloak's user profile refuses these, which surfaced as a 502 after the row was written. */
+    @ParameterizedTest
+    @ValueSource(strings = {"Ahmad (Kasir)", "Siti <Teller>", "A & B", "Nama; Lain", "Nama\tTab", "50%", "Uji = Uji"})
+    void fullNamesKeycloakRefusesAreFieldErrors(String fullName) {
+        assertThat(invalidFields(new NewStaffMember("staf.uji01", fullName, "uji01@contoh.test", "001")))
+                .containsExactly("fullName");
+        assertThat(invalidFields(new StaffMemberChanges(null, fullName, "uji01@contoh.test", "001")))
+                .containsExactly("fullName");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Siti Nur'aini", "Abdul-Rahman, S.E.", "Dewi Lestari"})
+    void ordinaryNamesWithPunctuationAreValid(String fullName) {
+        assertThat(invalidFields(new NewStaffMember("staf.uji01", fullName, "uji01@contoh.test", "001"))).isEmpty();
+    }
+
+    /** Review of #24: the realm's branch attribute is exactly three digits, so the directory asks the same. */
+    @ParameterizedTest
+    @ValueSource(strings = {"0010", "01", "1", "abc", "00a"})
+    void branchCodesAreThreeDigits(String branchCode) {
+        assertThat(invalidFields(new NewStaffMember("staf.uji01", "Staf Uji", "uji01@contoh.test", branchCode)))
+                .containsExactly("branchCode");
+        assertThat(invalidFields(new StaffMemberChanges(null, "Staf Uji", "uji01@contoh.test", branchCode)))
+                .containsExactly("branchCode");
+    }
+
     @Test
     void lengthLimitsMatchTheColumns() {
         String user64 = "u".repeat(64);
@@ -77,11 +103,10 @@ class StaffMemberValidationTests {
         // Long domain, not a long local part: @Email caps the local part at 64 characters.
         String domain248 = "a".repeat(63) + "." + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(56);
         String email254 = "uji01@" + domain248;
-        String branch10 = "1".repeat(10);
         assertThat(email254).hasSize(254);
 
-        assertThat(invalidFields(new NewStaffMember(user64, name200, email254, branch10))).isEmpty();
-        assertThat(invalidFields(new NewStaffMember(user64 + "u", name200 + "n", "uji012@" + domain248, branch10 + "1")))
+        assertThat(invalidFields(new NewStaffMember(user64, name200, email254, "001"))).isEmpty();
+        assertThat(invalidFields(new NewStaffMember(user64 + "u", name200 + "n", "uji012@" + domain248, "0001")))
                 .containsExactlyInAnyOrder("username", "fullName", "email", "branchCode");
     }
 }

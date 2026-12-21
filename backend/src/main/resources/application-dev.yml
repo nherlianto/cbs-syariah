@@ -10,3 +10,9 @@ spring:
     password: ${CBS_DB_OWNER_PASSWORD:cbs}
     # Two dev tenants whose staff match the Keycloak realm import.
     locations: classpath:db/migration,classpath:db/dev
+
+cbs:
+  keycloak:
+    admin:
+      # The default docker-compose passes to Keycloak as CBS_API_ADMIN_SECRET.
+      client-secret: ${CBS_KEYCLOAK_ADMIN_SECRET:dev-only-cbs-api-admin-secret}

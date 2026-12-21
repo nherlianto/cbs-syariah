@@ -18,12 +18,29 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /** Problem details for the staff API, with an {@code errors} map of field to message. */
-@RestControllerAdvice(assignableTypes = StaffController.class)
+@RestControllerAdvice(assignableTypes = {StaffController.class, PlatformStaffController.class})
 class StaffErrorHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler
     ProblemDetail notFound(StaffMemberNotFoundException e, WebRequest request) {
         return problem(HttpStatus.NOT_FOUND, e.getMessage(), Map.of(), request);
+    }
+
+    @ExceptionHandler
+    ProblemDetail unknownTenant(UnknownTenantException e, WebRequest request) {
+        return problem(HttpStatus.NOT_FOUND, e.getMessage(), Map.of(), request);
+    }
+
+    @ExceptionHandler
+    ProblemDetail tenantHasHqStaff(TenantHasHqStaffException e, WebRequest request) {
+        return problem(HttpStatus.CONFLICT, e.getMessage(), Map.of(), request);
+    }
+
+    /** Keycloak's own error is logged by the adapter and never returned. */
+    @ExceptionHandler
+    ProblemDetail staffAccountsUnavailable(StaffAccountsUnavailableException e, WebRequest request) {
+        return problem(HttpStatus.BAD_GATEWAY, "Keycloak could not apply the change, so nothing was changed",
+                Map.of(), request);
     }
 
     @ExceptionHandler

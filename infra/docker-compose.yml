@@ -19,10 +19,24 @@ services:
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # The cbs-api-admin client's secret; the realm import reads it from this variable. The
+      # backend's dev profile uses the same default (CBS_KEYCLOAK_ADMIN_SECRET). Set both to
+      # something else to override it.
+      CBS_API_ADMIN_SECRET: ${CBS_API_ADMIN_SECRET:-dev-only-cbs-api-admin-secret}
     ports:
       - "8180:8180"
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
+    depends_on:
+      - mailpit
+
+  # Catches every email Keycloak sends (such as "set your password") so nothing leaves the
+  # machine (ADR 0007). Web UI: http://localhost:8025. Keycloak reaches it as mailpit:1025.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
 
 volumes:
   pgdata:
