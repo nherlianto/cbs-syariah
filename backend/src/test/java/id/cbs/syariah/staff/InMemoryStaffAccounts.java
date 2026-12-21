@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -75,7 +76,7 @@ public class InMemoryStaffAccounts implements StaffAccounts {
     }
 
     @Override
-    public synchronized boolean tenantHasHqStaff(String tenantId) {
+    public synchronized boolean tenantHasHqStaff(String tenantId, Set<String> retrying) {
         maybeFail();
         return accounts.values().stream()
                 .anyMatch(a -> a.tenantId().equals(tenantId) && a.account().roles().contains(StaffRole.HQ));

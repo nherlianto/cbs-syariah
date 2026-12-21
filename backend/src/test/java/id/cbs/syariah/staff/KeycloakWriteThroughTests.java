@@ -343,10 +343,11 @@ class KeycloakWriteThroughTests {
         postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002")).andExpect(status().isConflict());
 
         var user = keycloak.user("ujia.staf.uji01");
-        assertThat(user.get("id")).isEqualTo(userId);
+        // A new user, not the leftover: a set-password link already sent for the leftover names its id.
+        assertThat(user.get("id")).isNotEqualTo(userId);
         assertThat(user).containsEntry("email", "uji01@contoh.test").containsEntry("firstName", "Staf Uji");
         assertThat(attribute(user, "branch")).isEqualTo("001");
-        assertThat(keycloak.credentials(userId)).isEmpty();
+        assertThat(keycloak.credentials((String) user.get("id"))).isEmpty();
         assertThat(staffCount("ujia")).isOne();
         assertThat(keycloak.messages()).singleElement().satisfies(message ->
                 assertThat((List<String>) JsonPath.read(message, "$.To[*].Address")).containsExactly("uji01@contoh.test"));
@@ -484,17 +485,16 @@ class KeycloakWriteThroughTests {
     }
 
     @Test
-    void whenKeycloakRefusesTheUpdateItIs502AndNothingChanges() throws Exception {
+    void whenKeycloakRefusesTheUpdateNothingChanges() throws Exception {
         long id = create("staf.uji01", "uji01@contoh.test");
         var userId = (String) keycloak.user("ujia.staf.uji01").get("id");
         var refreshToken = keycloak.logIn(userId, "ujia.staf.uji01");
-        // A branch the directory knows but the realm's user profile refuses (branch codes are three digits there).
-        owner.execute("insert into branch (tenant_id, code, name) values ('ujia', 'X01', 'Cabang Aneh')");
+        // Keycloak refuses: another tenant's user holds the email, which the directory cannot see.
+        keycloak.createUser("ujib.lain", "baru@contoh.test", "ujib", "001");
 
         putAs(HQ, id, """
-                {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "X01"}""")
-                .andExpect(status().isBadGateway())
-                .andExpect(jsonPath("$.status").value(502));
+                {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "002"}""")
+                .andExpect(status().isConflict());
 
         var row = owner.fetchSingle("select full_name, email, branch_code from staff_member where id = ?", id);
         assertThat(row.intoList()).containsExactly("Staf Uji", "uji01@contoh.test", "001");
@@ -579,6 +579,36 @@ class KeycloakWriteThroughTests {
 
         assertThat(staffCount("ujic")).isZero();
         assertThat(keycloak.user("ujic.hq1")).isNull();
+    }
+
+    /**
+     * Review of #24: an onboarding whose database write and undo both failed leaves its HQ users behind;
+     * retrying the same onboarding replaces them rather than answering 409 for ever.
+     */
+    @Test
+    void retryingAFailedOnboardingReplacesItsLeftoverHqUsers() throws Exception {
+        var leftovers = List.of(keycloak.createUser("ujic.hq1", "hq1@contoh.test", "ujic", "001"),
+                keycloak.createUser("ujic.hq2", "hq2@contoh.test", "ujic", "001"));
+        leftovers.forEach(this::grantHq);
+
+        onboard(OPERATOR, "ujic", hqStaff("hq1", "hq2")).andExpect(status().isCreated());
+
+        assertThat(staffCount("ujic")).isEqualTo(2);
+        for (var username : List.of("ujic.hq1", "ujic.hq2")) {
+            var user = keycloak.user(username);
+            assertThat(leftovers).doesNotContain((String) user.get("id"));
+            assertThat(keycloak.realmRoles((String) user.get("id"))).contains("hq");
+        }
+    }
+
+    @Test
+    void aLeftoverHqUserNotInTheRetriedOnboardingStillBlocksIt() throws Exception {
+        grantHq(keycloak.createUser("ujic.hq1", "hq1@contoh.test", "ujic", "001"));
+
+        onboard(OPERATOR, "ujic", hqStaff("hq3", "hq4")).andExpect(status().isConflict());
+
+        assertThat(staffCount("ujic")).isZero();
+        assertThat(keycloak.user("ujic.hq3")).isNull();
     }
 
     @Test
@@ -674,13 +704,10 @@ class KeycloakWriteThroughTests {
 
     @Test
     void whenKeycloakRefusesTheSecondMemberTheFirstIsRemovedAgain() throws Exception {
-        owner.execute("insert into branch (tenant_id, code, name) values ('ujic', 'X01', 'Cabang Aneh')");
+        // Keycloak refuses the second: another tenant's user holds its email, which the directory cannot see.
+        keycloak.createUser("ujib.lain", "hq2@contoh.test", "ujib", "001");
 
-        onboard(OPERATOR, "ujic", """
-                {"members": [
-                  {"username": "hq1", "fullName": "HQ Satu", "email": "hq1@contoh.test", "branchCode": "001"},
-                  {"username": "hq2", "fullName": "HQ Dua", "email": "hq2@contoh.test", "branchCode": "X01"}]}""")
-                .andExpect(status().isBadGateway());
+        onboard(OPERATOR, "ujic", hqStaff("hq1", "hq2")).andExpect(status().isConflict());
 
         assertThat(staffCount("ujic")).isZero();
         assertThat(keycloak.user("ujic.hq1")).as("first member's user removed again").isNull();

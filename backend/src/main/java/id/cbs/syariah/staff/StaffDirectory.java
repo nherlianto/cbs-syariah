@@ -101,7 +101,8 @@ class StaffDirectory {
      * record, and row-level security rejects any write to another tenant.
      *
      * @throws UnknownTenantException when the tenant has not been set up
-     * @throws TenantHasHqStaffException once any Keycloak user of the tenant holds the HQ role
+     * @throws TenantHasHqStaffException once any Keycloak user of the tenant holds the HQ role, other than an
+     *     unused one left by an earlier failed attempt at this same onboarding
      */
     @Transactional
     List<StaffMember> createFirstHqStaff(String tenantId, List<NewStaffMember> members, PlatformOperator operator) {
@@ -119,7 +120,7 @@ class StaffDirectory {
         }
         // Serialises onboarding of this tenant until commit, so two requests cannot both pass the check.
         repository.lockHqOnboarding();
-        if (accounts.tenantHasHqStaff(tenantId)) {
+        if (accounts.tenantHasHqStaff(tenantId, Set.copyOf(prefixed.stream().map(NewStaffMember::username).toList()))) {
             throw new TenantHasHqStaffException();
         }
         var who = Actor.platformOperator(tenantId, operator);

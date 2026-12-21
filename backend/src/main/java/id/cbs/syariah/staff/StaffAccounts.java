@@ -35,8 +35,12 @@ interface StaffAccounts {
      */
     void update(String tenantId, StaffAccount account, boolean endSessions);
 
-    /** Whether any user of this tenant holds the HQ realm role. */
-    boolean tenantHasHqStaff(String tenantId);
+    /**
+     * Whether any user of this tenant holds the HQ realm role, not counting an unused leftover (as
+     * {@link #create} defines it) whose username is in {@code retrying}: one left by an earlier failed
+     * attempt at the same onboarding, which {@code create} replaces.
+     */
+    boolean tenantHasHqStaff(String tenantId, Set<String> retrying);
 
     /** What the directory holds about a Staff Member's Keycloak user. */
     record StaffAccount(String username, String fullName, String email, String branchCode, Set<StaffRole> roles) {

@@ -98,25 +98,23 @@ class KeycloakStaffAccounts implements StaffAccounts {
     }
 
     private void createOne(String tenantId, StaffAccount account, Deque<Runnable> undo) {
-        String id;
         var existing = findByUsername(account.username());
         if (existing.isPresent()) {
             // Left behind by an earlier attempt whose transaction failed after Keycloak succeeded.
             if (!ownedBy(existing.get(), tenantId)) {
                 throw new DuplicateStaffMemberException("username");
             }
-            id = idOf(existing.get());
-            if (!isUnusedLeftover(tenantId, id, account.roles())) {
+            var leftover = idOf(existing.get());
+            if (!isUnusedLeftover(tenantId, leftover, account.roles())) {
                 // Someone could already log in as it, or it holds roles not asked for: never take it over.
                 throw new DuplicateStaffMemberException("username");
             }
-            var before = requireOwn(tenantId, id);
-            put(id, desiredState(before, account, tenantId, true));
-            undo.push(() -> restore(tenantId, id, before));
-        } else {
-            id = post(newUser(account, tenantId));
-            undo.push(() -> delete(tenantId, id));
+            // Replaced rather than changed in place: the set-password link already sent for it names
+            // its id, and stops working once that user is gone. Nothing to undo: it was unused.
+            delete(tenantId, leftover);
         }
+        var id = post(newUser(account, tenantId));
+        undo.push(() -> delete(tenantId, id));
         for (var role : account.roles()) {
             grantRealmRole(tenantId, id, role, undo);
         }
@@ -152,7 +150,7 @@ class KeycloakStaffAccounts implements StaffAccounts {
     }
 
     @Override
-    public boolean tenantHasHqStaff(String tenantId) {
+    public boolean tenantHasHqStaff(String tenantId, Set<String> retrying) {
         try {
             for (int first = 0; ; first += PAGE_SIZE) {
                 int offset = first;
@@ -165,7 +163,9 @@ class KeycloakStaffAccounts implements StaffAccounts {
                     return false;
                 }
                 for (var user : page) {
-                    if (ownedBy(user, tenantId) && holdsRealmRole(tenantId, idOf(user), StaffRole.HQ)) {
+                    if (ownedBy(user, tenantId) && holdsRealmRole(tenantId, idOf(user), StaffRole.HQ)
+                            && !(retrying.contains(String.valueOf(user.get("username")))
+                                    && isUnusedLeftover(tenantId, idOf(user), Set.of(StaffRole.HQ)))) {
                         return true;
                     }
                 }
@@ -390,12 +390,23 @@ class KeycloakStaffAccounts implements StaffAccounts {
     }
 
     private static RuntimeException translate(RuntimeException e) {
-        if (e instanceof StaffAccountNotFoundException || e instanceof DuplicateStaffMemberException) {
+        if (e instanceof StaffAccountNotFoundException || e instanceof DuplicateStaffMemberException
+                || e instanceof InvalidStaffMemberException) {
             return e;
         }
         if (e instanceof RestClientResponseException response && response.getStatusCode().value() == HttpStatus.CONFLICT.value()) {
             var body = response.getResponseBodyAsString().toLowerCase(Locale.ROOT);
             return new DuplicateStaffMemberException(body.contains("username") ? "username" : "email");
+        }
+        if (e instanceof RestClientResponseException response && response.getStatusCode().value() == HttpStatus.BAD_REQUEST.value()) {
+            // The realm's user profile refused a value; Keycloak names the field, never echoing the value.
+            var body = response.getResponseBodyAsString().toLowerCase(Locale.ROOT);
+            String field = body.contains("\"firstname\"") || body.contains("\"lastname\"") ? "fullName"
+                    : body.contains("\"email\"") ? "email"
+                    : body.contains("\"branch\"") ? "branchCode"
+                    : body.contains("\"username\"") ? "username"
+                    : "account";
+            return new InvalidStaffMemberException(field, "was refused by Keycloak");
         }
         String status = e instanceof RestClientResponseException response ? " (HTTP " + response.getStatusCode().value() + ")" : "";
         log.warn("Keycloak Admin API call failed{}: {}", status, e.getClass().getSimpleName());

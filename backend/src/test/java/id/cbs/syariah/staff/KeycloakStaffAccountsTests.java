@@ -149,13 +149,21 @@ class KeycloakStaffAccountsTests {
 
     static final StaffAccount NEW_ACCOUNT = new StaffAccount("ujia.staf.uji01", "Staf Uji", "uji01@contoh.test", "001", Set.of());
 
+    /**
+     * Review of #24: the leftover is deleted and a new user created, so a set-password link sent for the
+     * leftover, which names its id, stops working; taking the leftover over in place kept that link alive.
+     */
     @Test
-    void aTakeoverChecksTheTenantRightBeforeEachCallOnTheUser() {
+    void aTakeoverReplacesTheLeftoverWithANewUserCheckingTheTenantBeforeEachCall() {
         expectLeftoverChecks("{\"realmMappings\": [{\"name\": \"default-roles-cbs\"}]}");
         expectTenantCheck("ujia");
-        server.expect(requestTo(BASE + "/users/" + ID)).andExpect(method(HttpMethod.PUT)).andRespond(withNoContent());
-        expectTenantCheck("ujia");
-        server.expect(requestTo(BASE + "/users/" + ID + "/execute-actions-email?lifespan=259200"))
+        server.expect(requestTo(BASE + "/users/" + ID)).andExpect(method(HttpMethod.DELETE)).andRespond(withNoContent());
+        server.expect(requestTo(BASE + "/users")).andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.username").value("ujia.staf.uji01"))
+                .andRespond(withCreatedEntity(URI.create(BASE + "/users/u-2")));
+        server.expect(requestTo(BASE + "/users/u-2")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(user("ujia").replace("\"" + ID + "\"", "\"u-2\""), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(BASE + "/users/u-2/execute-actions-email?lifespan=259200"))
                 .andExpect(method(HttpMethod.PUT)).andRespond(withNoContent());
 
         accounts.create("ujia", List.of(NEW_ACCOUNT));
@@ -201,7 +209,7 @@ class KeycloakStaffAccountsTests {
                 .andRespond(withSuccess("[" + user("ujia") + "]", MediaType.APPLICATION_JSON));
         expectGet("/role-mappings/realm/composite", "[{\"name\": \"hq\"}]");
 
-        assertThat(accounts.tenantHasHqStaff("ujia")).isTrue();
+        assertThat(accounts.tenantHasHqStaff("ujia", Set.of())).isTrue();
 
         server.verify();
     }
@@ -228,6 +236,23 @@ class KeycloakStaffAccountsTests {
 
         assertThatThrownBy(() -> accounts.create("ujia", List.of(new StaffAccount("ujia.staf.uji01", "Staf Uji",
                 "uji01@contoh.test", "001", Set.of(StaffRole.HQ))))).isInstanceOf(StaffAccountsUnavailableException.class);
+
+        server.verify();
+    }
+
+    /** Review of #24: a value Keycloak's user profile refuses is the caller's mistake, not an outage (502). */
+    @Test
+    void aValueKeycloakRefusesIsAFieldErrorNotAnOutage() {
+        server.expect(requestTo(BASE + "/users?username=ujia.staf.uji01&exact=true&briefRepresentation=false"))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(BASE + "/users")).andExpect(method(HttpMethod.POST))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withBadRequest()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"field\": \"firstName\", \"errorMessage\": \"error-person-name-invalid-character\"}"));
+
+        assertThatThrownBy(() -> accounts.create("ujia", List.of(NEW_ACCOUNT)))
+                .isInstanceOf(InvalidStaffMemberException.class)
+                .hasMessageContaining("fullName");
 
         server.verify();
     }
