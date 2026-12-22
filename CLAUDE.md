@@ -8,6 +8,7 @@ A multi-tenant core banking system that serves many Indonesian **BPRS** (sharia 
 
 - `GLOSSARY.md` is the domain vocabulary. Read it before naming anything, and use its terms in code, comments, and conversation.
 - `docs/adr/` records the architectural decisions. Read the relevant ADR before changing ledger, persistence, module boundaries, EOD, profit sharing, or deployment.
+- `docs/sdlc.md` is how work flows: issue, `intent/issue-N/spec.md`, `plan.md`, code, review. A person accepts each stage by merging its PR; never merge one yourself. Don't start on an issue's code before its spec and plan are on `main`, unless the user says to skip them.
 
 ## Commands
 
@@ -43,7 +44,9 @@ backend/   one Spring Boot app; one package per module: ledger, customer, deposi
            reporting, migration, audit, security, branch, staff
 frontend/  React + TS back office (teller and back-office staff only)
 infra/     docker-compose (Postgres, Keycloak), images, deployment
-docs/adr/  decisions
+docs/      adr/ (decisions), sdlc.md (how work flows)
+intent/    one folder per issue: intent.md, spec.md, plan.md
+scripts/   factory.sh, which runs the stages with headless Claude Code
 ```
 
 Modules call each other only through a module's public API or application events, and each module owns its own tables. `ModularityTests` enforces this. `shared` is the only module every other module may depend on, and it holds value types only.
@@ -95,3 +98,12 @@ Every change that moves money preserves all of these:
 - Each calculation (bagi hasil, bonus wadiah, schedules, margin recognition, PPh, PPAP, rounding) has golden test cases. Their expected values come from hand-worked figures signed off by the sharia/accounting expert. When a golden test fails, the code must be fixed to produce the signed-off figure; the expected value changes only through a new sign-off.
 - Ledger invariants have jqwik property tests.
 - Behaviour that spans days is covered by EOD scenario tests that run across several business dates.
+
+## Verifying your work
+
+Before calling a task complete, run these and report their real results:
+
+- Backend: `./gradlew build` ends with `BUILD SUCCESSFUL`.
+- Frontend, if touched: `npm run lint` and `npm run build` in `frontend/` both exit 0.
+
+When a test fails, fix the code, not the test. Never skip, weaken or delete a test to get a pass. For a bug, first write a test that fails because of it.
