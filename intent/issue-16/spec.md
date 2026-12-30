@@ -130,7 +130,7 @@ C1. **A tenant that does not come from a token.** ADR 0008 and `CLAUDE.md` say `
 - Option B: as A, and also keep a list of the classes allowed to use `TenantScope`, enforced by a test. Each new use is then a visible change to that list. It costs little, but the list is empty until EOD exists.
 
 Owner: security
-Decision: pending
+Decision: Option A (2026-12-30). A list of the classes allowed to use `TenantScope` (option B) can be added with EOD, its first user.
 
 C2. **Whether a transaction with no tenant may begin at all.** Criterion 6 says a transaction on another thread with no tenant "fails rather than seeing an empty tenant". ADR 0008 says a transaction without a tenant "sees no rows", and `TenancyTests` asserts it.
 - Option A (recommended): the transaction begins, and the module APIs called in it throw (R6, R7). This matches criterion 3 and keeps ADR 0008's rule and its tests. The weakness is that a query in a future module that forgets `CurrentTenant.require()` still sees zero rows silently; it cannot see another tenant's rows.
@@ -139,11 +139,11 @@ C2. **Whether a transaction with no tenant may begin at all.** Criterion 6 says 
 The design above is written for A. Choosing B changes the first row of the transaction manager table, R11 and the list of existing tests that change.
 
 Owner: security
-Decision: pending
+Decision: Option A (2026-12-30).
 
 C3. **Whether `BusinessDates.find()` should throw too.** It returns empty both when there is no tenant and when the tenant has no business date yet. Criterion 3's general rule covers it, but the criterion then names only `Branches` and `StaffDirectory`.
 - Option A (recommended): `find()` throws `IllegalStateException` with no tenant, and stays empty for a tenant that has not been set up. Its only caller, onboarding, always has a tenant, so nothing else changes. `today()` keeps throwing in both cases.
 - Option B: leave it as documented, and callers of `find()` keep having to tell the two cases apart.
 
 Owner: product
-Decision: pending
+Decision: Option A (2026-12-30).
