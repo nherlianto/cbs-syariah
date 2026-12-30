@@ -195,9 +195,13 @@ class StaffDirectoryTenantTests {
                 .extracting(StaffMember::username).containsExactly("ujia.staf");
         long created = onTheOtherThread(() -> tenantScope.callInTenant("ujia", () -> directory.create(member("baru"), STAFF_A)));
 
-        assertThat(owner.fetchValue("select tenant_id from staff_member where id = ?", created)).isEqualTo("ujia");
-        assertThat(auditedActionsIn("ujia"))
-                .containsExactly("STAFF_MEMBER_VIEWED", "STAFF_MEMBER_LISTED", "STAFF_MEMBER_CREATED");
+        onTheOtherThread(() -> tenantScope.callInTenant("ujia", () -> directory.update(created, changes(), STAFF_A)));
+
+        var row = owner.fetchSingle("select tenant_id, username, full_name from staff_member where id = ?", created);
+        assertThat(row.intoList()).containsExactly("ujia", "ujia.baru", "Diubah");
+        assertThat(owner.fetchValue("select full_name from staff_member where id = ?", idInB)).isEqualTo("Staf Uji");
+        assertThat(auditedActionsIn("ujia")).containsExactly(
+                "STAFF_MEMBER_VIEWED", "STAFF_MEMBER_LISTED", "STAFF_MEMBER_CREATED", "STAFF_MEMBER_UPDATED");
         assertThat(auditedActionsIn("ujib")).isEmpty();
     }
 

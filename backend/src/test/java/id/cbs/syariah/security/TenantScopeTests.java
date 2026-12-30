@@ -163,6 +163,15 @@ class TenantScopeTests {
     }
 
     @Test
+    void theShortestAndLongestTenantIdsAreAccepted() {
+        for (var tenant : List.of("ua", "a".repeat(32))) {
+            String enforced = scope.callInTenant(tenant,
+                    () -> tx.execute(s -> dsl.fetchSingle("select current_tenant_id()").get(0, String.class)));
+            assertThat(enforced).isEqualTo(tenant);
+        }
+    }
+
+    @Test
     void theScopeCannotStartInsideATransaction() {
         var ran = new AtomicBoolean();
 
@@ -180,6 +189,16 @@ class TenantScopeTests {
         assertThatThrownBy(() -> scope.runInTenant(A, () -> scope.runInTenant(A, () -> ran.set(true))))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("does not nest");
         assertThat(ran).isFalse();
+    }
+
+    @Test
+    void aRefusedNestedScopeLeavesTheOuterOneInPlace() {
+        var seen = scope.callInTenant(A, () -> {
+            assertThatThrownBy(() -> scope.runInTenant(B, () -> {})).hasMessageContaining("does not nest");
+            return visibleBranches();
+        });
+
+        assertThat(seen).containsExactly("Pusat A");
     }
 
     @Test

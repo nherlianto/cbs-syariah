@@ -85,7 +85,7 @@ Messages may name tenant ids, never row data.
 | `security/TenantScopeWebRequestTests.java` (new) | An anonymous web request cannot enter the scope. |
 | `branch/BranchesTests.java` | `withoutATenantNoBranchExists` now expects `IllegalStateException` for both callers, and is renamed `withoutATenantTheLookupFails`. New cases for `null`, other threads and scopes. |
 | `eod/BusinessDatesTests.java` | New cases for `find()`. Existing ones stay. |
-| `staff/StaffDirectoryTests.java` | `setUp` passes a stand-in `CurrentTenant` that returns `ujia` and can be changed by a test. Existing assertions stay. New cases for R7 and R8. |
+| `staff/StaffDirectoryTests.java` | `setUp` passes a stand-in `CurrentTenant` that returns `ujia`; the new cases build their own directory with another stand-in and mocked collaborators. Existing assertions stay. New cases for R7 and R8. |
 | `staff/StaffDirectoryTenantTests.java` (new) | `StaffDirectory` on other threads and in scopes, against the real database, with `InMemoryStaffAccounts.Config`. |
 | `src/test/resources/config/application.properties` | `spring.datasource.hikari.minimum-idle=1`. Added during the build: each Spring test class keeps its own context and connection pool, and one more class at 10 idle connections each used up the shared container's 100, failing unrelated tests. |
 

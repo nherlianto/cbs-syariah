@@ -10,10 +10,11 @@ import org.springframework.stereotype.Component;
  * listener on another thread, as one named tenant (ADR 0008). Every transaction begun inside the
  * scope belongs to that tenant.
  *
- * <p>The tenant must come from the system's own data, such as the event being handled, never from a
- * request. So only a thread with no authentication may enter, or a staff member of that same
+ * <p>The tenant must come from the system's own data, such as the event being handled, never from
+ * request input. Only a thread with no authentication may enter, or a staff member of that same
  * tenant; any other caller, an anonymous web request included, gets {@link AccessDeniedException},
- * and a staff member of another tenant gets {@link IllegalStateException}.
+ * and a staff member of another tenant gets {@link IllegalStateException}. This cannot tell where a
+ * tenant id came from on a thread that a request handed work to: that is for the caller to ensure.
  *
  * <p>The scope must be entered outside any transaction and does not nest. It ends when the action
  * returns or throws, and work the action hands to another thread does not inherit it.
