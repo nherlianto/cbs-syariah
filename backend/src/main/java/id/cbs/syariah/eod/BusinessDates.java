@@ -11,8 +11,9 @@ import java.util.Optional;
 public interface BusinessDates {
 
     /**
-     * The current tenant's business date, or empty when there is no current tenant or it has not
-     * been set up with one.
+     * The current tenant's business date, or empty when the tenant has not been set up with one.
+     *
+     * @throws IllegalStateException when there is no current tenant
      */
     Optional<LocalDate> find();
 
