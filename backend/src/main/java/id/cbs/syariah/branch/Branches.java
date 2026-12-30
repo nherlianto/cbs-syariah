@@ -4,6 +4,10 @@ package id.cbs.syariah.branch;
 @FunctionalInterface
 public interface Branches {
 
-    /** Whether the current tenant has a branch with this code; never true without a tenant. */
+    /**
+     * Whether the current tenant has a branch with this code; never true for {@code null}.
+     *
+     * @throws IllegalStateException when there is no current tenant, whatever the code
+     */
     boolean exists(String branchCode);
 }
