@@ -37,7 +37,7 @@ public final class TestStaff {
                 action);
     }
 
-    private static <T> T callWith(Authentication authentication, Supplier<T> action) {
+    static <T> T callWith(Authentication authentication, Supplier<T> action) {
         var previous = SecurityContextHolder.getContext();
         var context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);
