@@ -33,7 +33,7 @@ Terms used below, beyond `GLOSSARY.md`:
 
 **Expiry**
 
-- **R13.** A request can be decided up to and including the fifth business day after the business date it was made on. After that it is Expired. C3 settles how business days are counted. The last day is fixed when the request is made, so a later change of the setting does not move it. (Criterion 8)
+- **R13.** A request can be decided up to and including the fifth business day after the business date it was made on. After that it is Expired. Business days are Monday to Friday; public holidays count (C3). The last day is fixed when the request is made, so a later change of the setting does not move it. (Criterion 8)
 - **R14.** The number of days is a setting of each tenant, and 5 when the tenant has none. The application can read it but not change it. (Criterion 8)
 - **R15.** Expiry is checked when a request is listed, acted on, or stands in the way of a new one (R4). Acting on an expired request gets 409, and the Expired status is kept even though the action was refused. (Criterion 8)
 
@@ -165,4 +165,4 @@ C3. **What counts as a business day.** The system has no holiday calendar and ke
 - Option C: add a holiday calendar for each tenant first. It is the most exact, but it is a new feature that someone has to maintain every year.
 
 Owner: product
-Decision: pending
+Decision: Option A (2027-01-01).
