@@ -2,7 +2,6 @@ package id.cbs.syariah;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.List;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,7 +22,7 @@ class ApplicationStartupTests {
     /** Tenants, their branches and business dates are created at onboarding (or by the dev seed), not by migrations. */
     @Test
     void migrationsCreateNoTenantData() {
-        for (var table : List.of("business_date", "branch", "staff_member", "audit_record")) {
+        for (var table : TenancyTests.TENANT_TABLES) {
             assertThat(DATABASE.owner().fetchCount(DSL.table(table))).as(table).isZero();
         }
     }

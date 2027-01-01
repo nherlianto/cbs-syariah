@@ -33,7 +33,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest
 class TenancyTests {
 
-    static final List<String> TENANT_TABLES = List.of("business_date", "branch", "staff_member", "audit_record");
+    static final List<String> TENANT_TABLES = List.of("business_date", "branch", "staff_member", "audit_record",
+            "gl_account", "journal_template", "journal_template_line", "journal_counter", "journal", "journal_line");
+    /** How many rows of each table the setup seeds for tenant A, in the order of {@link #TENANT_TABLES}. */
+    static final List<Integer> SEEDED_ROWS = List.of(1, 1, 1, 1, 2, 1, 2, 1, 1, 2);
+    static final List<Integer> NO_ROWS = TENANT_TABLES.stream().map(t -> 0).toList();
+    /** Append-only tables, which even their owner can only clear whole. */
+    static final List<String> APPEND_ONLY_TABLES = List.of("audit_record", "journal_line", "journal");
     static final StaffUser STAFF_A = staff("ujia", "ujia.teller1", "001", StaffRole.TELLER);
     static final StaffUser STAFF_B = staff("ujib", "ujib.teller1", "001", StaffRole.TELLER);
 
@@ -59,15 +65,33 @@ class TenancyTests {
                 + " values ('ujia', 'ujia.teller1', 'Teller', 'teller1@ujia.test', '001', 'ACTIVE', now(), now())");
         owner.execute("insert into audit_record (tenant_id, username, branch_code, business_date, occurred_at, action, subject_type)"
                 + " values ('ujia', 'ujia.teller1', '001', date '2020-01-02', now(), 'UJI_DICATAT', 'UJI')");
+        owner.execute("insert into gl_account (tenant_id, code, name) values ('ujia', '101.02', 'Kas Teller'),"
+                + " ('ujia', '210.01', 'Tabungan Wadiah')");
+        owner.execute("insert into journal_template (tenant_id, transaction_type, product, version, effective_from)"
+                + " values ('ujia', 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', 1, date '2020-01-01')");
+        owner.execute("insert into journal_template_line (tenant_id, transaction_type, product, version, role, side, gl_account_code)"
+                + " values ('ujia', 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', 1, 'CASH', 'DEBIT', '101.02'),"
+                + " ('ujia', 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', 1, 'CUSTOMER_ACCOUNT', 'CREDIT', '210.01')");
+        owner.execute("insert into journal_counter (tenant_id, last_number) values ('ujia', 1)");
+        // A journal and its lines commit together, or the database rejects the journal.
+        owner.transaction(t -> {
+            t.dsl().execute("insert into journal (tenant_id, number, business_date, posted_at, transaction_type, product,"
+                    + " template_version, idempotency_key, reference, posted_by, line_count) values ('ujia', 1, date '2020-01-02',"
+                    + " now(), 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', 1, 'k1', 'r1', 'ujia.teller1', 2)");
+            t.dsl().execute("insert into journal_line (tenant_id, journal_number, line_number, role, gl_account_code, branch_code,"
+                    + " side, amount) values ('ujia', 1, 1, 'CASH', '101.02', '001', 'DEBIT', 100),"
+                    + " ('ujia', 1, 2, 'CUSTOMER_ACCOUNT', '210.01', '001', 'CREDIT', 100)");
+        });
     }
 
     @AfterEach
     void cleanUp() {
-        for (var table : TENANT_TABLES) {
-            // audit_record is append-only even for its owner, who can only clear it whole.
-            owner.execute(table.equals("audit_record")
-                    ? "truncate audit_record"
-                    : "delete from " + table + " where tenant_id in ('ujia', 'ujib')");
+        owner.execute("truncate " + String.join(", ", APPEND_ONLY_TABLES));
+        // Children before parents: template lines before templates, accounts last.
+        for (var table : TENANT_TABLES.reversed()) {
+            if (!APPEND_ONLY_TABLES.contains(table)) {
+                owner.execute("delete from " + table + " where tenant_id in ('ujia', 'ujib')");
+            }
         }
     }
 
@@ -137,7 +161,10 @@ class TenancyTests {
                 .isEqualTo("tenant_id"));
         assertThat(keys.getValues("index_name", String.class)).contains(
                 "business_date_pkey", "branch_pkey", "staff_member_pkey",
-                "staff_member_username_key", "staff_member_email_key", "audit_record_pkey");
+                "staff_member_username_key", "staff_member_email_key", "audit_record_pkey",
+                "gl_account_pkey", "gl_account_purpose_key", "journal_template_pkey", "journal_template_effective_key",
+                "journal_template_line_pkey", "journal_counter_pkey", "journal_pkey", "journal_idempotency_key",
+                "journal_line_pkey");
     }
 
     @Test
@@ -183,9 +210,9 @@ class TenancyTests {
         assertThat(setting).isEqualTo("ujia");
 
         assertThat(callAs(STAFF_A, () -> TENANT_TABLES.stream().map(this::countInTransaction).toList()))
-                .containsExactly(1, 1, 1, 1);
+                .containsExactlyElementsOf(SEEDED_ROWS);
         assertThat(callAs(STAFF_B, () -> TENANT_TABLES.stream().map(this::countInTransaction).toList()))
-                .containsExactly(0, 0, 0, 0);
+                .containsExactlyElementsOf(NO_ROWS);
     }
 
     @Test
@@ -202,7 +229,7 @@ class TenancyTests {
 
     @Test
     void aTransactionWithoutATenantSeesNoRows() {
-        assertThat(TENANT_TABLES.stream().map(this::countInTransaction).toList()).containsExactly(0, 0, 0, 0);
+        assertThat(TENANT_TABLES.stream().map(this::countInTransaction).toList()).containsExactlyElementsOf(NO_ROWS);
     }
 
     /** A repository method that forgot @Transactional sees nothing, even for a logged-in staff member. */
@@ -211,7 +238,7 @@ class TenancyTests {
         List<Integer> counts = callAs(STAFF_A, () -> TENANT_TABLES.stream()
                 .map(table -> dsl.fetchCount(org.jooq.impl.DSL.table(table)))
                 .toList());
-        assertThat(counts).containsExactly(0, 0, 0, 0);
+        assertThat(counts).containsExactlyElementsOf(NO_ROWS);
     }
 
     /** ADR 0008: every table the application can touch is tenant-scoped, so a new one cannot slip through. */
@@ -246,7 +273,7 @@ class TenancyTests {
     @Test
     void aPlatformOperatorSeesNoTenantRows() {
         assertThat(callAsPlatformOperator("platform.op1", () -> TENANT_TABLES.stream().map(this::countInTransaction).toList()))
-                .containsExactly(0, 0, 0, 0);
+                .containsExactlyElementsOf(NO_ROWS);
     }
 
     @Test
