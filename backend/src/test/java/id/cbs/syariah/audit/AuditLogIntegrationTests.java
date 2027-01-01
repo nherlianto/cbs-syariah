@@ -89,6 +89,8 @@ class AuditLogIntegrationTests {
     static final StaffTokens TOKENS = new StaffTokens();
     /** The HQ actor sits at branch 002, so a record that took the subject's branch (001) would be wrong. */
     static final String HQ = TOKENS.bearer(TENANT_A, "ujia.hq", "002", "hq");
+    /** Approves what HQ asks for, at another branch, and so is who the change is audited under. */
+    static final String CHECKER = TOKENS.bearer(TENANT_A, "ujia.hq2", "001", "hq");
     static final String TELLER = TOKENS.bearer(TENANT_A, "ujia.teller", "001", "teller");
     static final String SUPERVISOR = TOKENS.bearer(TENANT_A, "ujia.spv", "001", "supervisor");
     static final String HQ_B = TOKENS.bearer(TENANT_B, "ujib.hq", "001", "hq");
@@ -142,7 +144,7 @@ class AuditLogIntegrationTests {
         owner.execute("grant insert on audit_record to " + TestDatabase.APP_ROLE);
         // TRUNCATE is the owner's only way to clear the append-only table; the application has no grant for it.
         owner.execute("truncate audit_record");
-        for (var table : List.of("staff_member", "branch", "business_date")) {
+        for (var table : List.of("approval_request", "staff_member", "branch", "business_date")) {
             owner.execute("delete from " + table + " where tenant_id in ('ujia', 'ujib')");
         }
     }
@@ -152,14 +154,29 @@ class AuditLogIntegrationTests {
     }
 
     long createStaffMember(String username, String email) throws Exception {
-        var result = mvc.perform(post("/api/users").header("Authorization", HQ)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"username": "%s", "fullName": "Staf Uji", "email": "%s", "branchCode": "001"}"""
-                                .formatted(username, email)))
-                .andExpect(status().isCreated())
-                .andReturn();
-        return ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
+        approve(mvc.perform(post("/api/users").header("Authorization", HQ)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"username": "%s", "fullName": "Staf Uji", "email": "%s", "branchCode": "001"}"""
+                        .formatted(username, email))));
+        return ((Number) owner.fetchValue("select id from staff_member where tenant_id = 'ujia' and email = ?", email)).longValue();
+    }
+
+    static long requestId(ResultActions asked) throws Exception {
+        var answer = asked.andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(answer, "$.approvalRequestId")).longValue();
+    }
+
+    /** A second HQ Staff Member approves the change just asked for, which applies it. Returns the request's id. */
+    long approve(ResultActions asked) throws Exception {
+        long id = requestId(asked);
+        mvc.perform(post("/api/approvals/{id}/approve", id).header("Authorization", CHECKER)).andExpect(status().isOk());
+        return id;
+    }
+
+    /** A tenant's records about staff members, leaving out the Approval Requests themselves. */
+    Result<Record> staffRecords(String tenantId) {
+        return owner.fetch("select * from audit_record where tenant_id = ? and subject_type = 'STAFF_MEMBER' order by id", tenantId);
     }
 
     static AuditableAction action(String tenantId, String subjectType, String subjectId, Long approvalRequestId) {
@@ -192,37 +209,38 @@ class AuditLogIntegrationTests {
         Instant before = Instant.now().truncatedTo(ChronoUnit.MICROS);
         long id = createStaffMember("staf.uji01", "uji01@contoh.test");
         mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ)).andExpect(status().isOk());
-        mvc.perform(put("/api/users/{id}", id).header("Authorization", HQ).contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"fullName": "Nama Baru", "email": "uji01@contoh.test", "branchCode": "002"}"""))
-                .andExpect(status().isOk());
+        long approval = approve(mvc.perform(put("/api/users/{id}", id).header("Authorization", HQ)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"fullName": "Nama Baru", "email": "uji01@contoh.test", "branchCode": "002"}""")));
         mvc.perform(get("/api/users").header("Authorization", HQ)).andExpect(status().isOk());
         Instant after = Instant.now();
 
-        var saved = records(TENANT_A);
+        var saved = staffRecords(TENANT_A);
         assertThat(saved.getValues("action", String.class)).containsExactly(
                 "STAFF_MEMBER_CREATED", "STAFF_MEMBER_VIEWED", "STAFF_MEMBER_UPDATED", "STAFF_MEMBER_LISTED");
         assertThat(saved.getValues("subject_id", String.class))
                 .containsExactly(String.valueOf(id), String.valueOf(id), String.valueOf(id), null);
         assertThat(saved).allSatisfy(r -> {
             assertThat(r.get("tenant_id", String.class)).isEqualTo(TENANT_A);
-            assertThat(r.get("username", String.class)).isEqualTo("ujia.hq");
-            assertThat(r.get("branch_code", String.class)).isEqualTo("002");
+            boolean applied = List.of("STAFF_MEMBER_CREATED", "STAFF_MEMBER_UPDATED").contains(r.get("action", String.class));
+            assertThat(r.get("username", String.class)).isEqualTo(applied ? "ujia.hq2" : "ujia.hq");
+            assertThat(r.get("branch_code", String.class)).isEqualTo(applied ? "001" : "002");
             assertThat(r.get("business_date", LocalDate.class)).isEqualTo(BUSINESS_DATE);
             assertThat(r.get("occurred_at", OffsetDateTime.class).toInstant()).isBetween(before, after);
             assertThat(r.get("subject_type", String.class)).isEqualTo("STAFF_MEMBER");
-            assertThat(r.get("approval_request_id")).isNull();
+            assertThat(r.get("approval_request_id") != null).isEqualTo(applied);
         });
+        assertThat(saved.get(2).get("approval_request_id")).isEqualTo(approval);
         assertThat(records(TENANT_B)).isEmpty();
     }
 
     @Test
     void changesRecordTheStaffMemberBeforeAndAfter() throws Exception {
         long id = createStaffMember("staf.uji01", "uji01@contoh.test");
-        mvc.perform(put("/api/users/{id}", id).header("Authorization", HQ).contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "002"}"""))
-                .andExpect(status().isOk());
+        approve(mvc.perform(put("/api/users/{id}", id).header("Authorization", HQ).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "002"}""")));
 
         var created = owner.fetchSingle("select before is null as no_before, after->>'username' as username,"
                 + " after->>'email' as email, after->>'status' as status from audit_record"
@@ -246,6 +264,11 @@ class AuditLogIntegrationTests {
     @Test
     void whenTheAuditWriteFailsTheActionFails() throws Exception {
         long id = createStaffMember("staf.uji01", "uji01@contoh.test");
+        long other = createStaffMember("staf.uji03", "uji03@contoh.test");
+        long pending = requestId(mvc.perform(put("/api/users/{id}", id).header("Authorization", HQ)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"fullName": "Nama Lain", "email": "uji01@contoh.test", "branchCode": "001"}""")));
         owner.execute("revoke insert on audit_record from " + TestDatabase.APP_ROLE);
 
         assertThatThrownBy(() -> mvc.perform(post("/api/users").header("Authorization", HQ)
@@ -253,21 +276,26 @@ class AuditLogIntegrationTests {
                         .content("""
                                 {"username": "staf.uji02", "fullName": "Staf Uji", "email": "uji02@contoh.test", "branchCode": "001"}""")))
                 .rootCause().hasMessageContaining("permission denied for table audit_record");
-        assertThatThrownBy(() -> mvc.perform(put("/api/users/{id}", id).header("Authorization", HQ)
+        assertThatThrownBy(() -> mvc.perform(post("/api/approvals/{id}/approve", pending).header("Authorization", CHECKER)))
+                .rootCause().hasMessageContaining("permission denied for table audit_record");
+        assertThatThrownBy(() -> mvc.perform(put("/api/users/{id}", other).header("Authorization", HQ)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"fullName": "Nama Baru", "email": "uji01@contoh.test", "branchCode": "001"}""")))
+                                {"fullName": "Nama Baru", "email": "uji03@contoh.test", "branchCode": "001"}""")))
                 .rootCause().hasMessageContaining("permission denied for table audit_record");
         assertThatThrownBy(() -> mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ)))
                 .rootCause().hasMessageContaining("permission denied for table audit_record");
         assertThatThrownBy(() -> listAs(HQ))
                 .rootCause().hasMessageContaining("permission denied for table audit_record");
 
-        // The create and the update were rolled back with their audit records.
-        assertThat(owner.fetch("select username || ':' || full_name from staff_member where tenant_id = 'ujia'")
+        // The requests and the approval were rolled back with their audit records.
+        assertThat(owner.fetch("select username || ':' || full_name from staff_member where tenant_id = 'ujia' order by id")
                         .getValues(0, String.class))
-                .containsExactly("ujia.staf.uji01:Staf Uji");
-        assertThat(records(TENANT_A).getValues("action", String.class)).containsExactly("STAFF_MEMBER_CREATED");
+                .containsExactly("ujia.staf.uji01:Staf Uji", "ujia.staf.uji03:Staf Uji");
+        assertThat(staffRecords(TENANT_A).getValues("action", String.class))
+                .containsExactly("STAFF_MEMBER_CREATED", "STAFF_MEMBER_CREATED");
+        assertThat(owner.fetch("select status from approval_request where tenant_id = 'ujia' order by id").getValues(0, String.class))
+                .containsExactly("APPROVED", "APPROVED", "PENDING");
     }
 
     @Test
@@ -703,7 +731,7 @@ class AuditLogIntegrationTests {
 
         assertThat(visibleToBByTenant).isZero();
         assertThat(visibleToB).as("only B's own two listings").isEqualTo(2);
-        assertThat(records(TENANT_A).getValues("action", String.class)).containsExactly("STAFF_MEMBER_CREATED");
+        assertThat(staffRecords(TENANT_A).getValues("action", String.class)).containsExactly("STAFF_MEMBER_CREATED");
         assertThat(records(TENANT_B)).allSatisfy(r -> {
             assertThat(r.get("action", String.class)).isEqualTo("AUDIT_LOG_LISTED");
             assertThat(r.get("business_date", LocalDate.class)).isEqualTo(BUSINESS_DATE_B);

@@ -11,6 +11,9 @@ interface StaffMemberRepository {
 
     Optional<StaffMember> findById(long id);
 
+    /** Like {@link #findById}, and locks the row until the transaction ends. */
+    Optional<StaffMember> findByIdForUpdate(long id);
+
     boolean existsByUsername(String username);
 
     /** The id of the staff member whose email equals this one, ignoring case. */
