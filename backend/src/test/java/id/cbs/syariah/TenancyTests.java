@@ -34,9 +34,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 class TenancyTests {
 
     static final List<String> TENANT_TABLES = List.of("business_date", "branch", "staff_member", "audit_record",
-            "gl_account", "journal_template", "journal_template_line", "journal_counter", "journal", "journal_line");
+            "gl_account", "journal_template", "journal_template_line", "journal_counter", "journal", "journal_line",
+            "approval_request", "approval_setting");
     /** How many rows of each table the setup seeds for tenant A, in the order of {@link #TENANT_TABLES}. */
-    static final List<Integer> SEEDED_ROWS = List.of(1, 1, 1, 1, 2, 1, 2, 1, 1, 2);
+    static final List<Integer> SEEDED_ROWS = List.of(1, 1, 1, 1, 2, 1, 2, 1, 1, 2, 1, 1);
     static final List<Integer> NO_ROWS = TENANT_TABLES.stream().map(t -> 0).toList();
     /** Append-only tables, which even their owner can only clear whole. */
     static final List<String> APPEND_ONLY_TABLES = List.of("audit_record", "journal_line", "journal");
@@ -73,6 +74,10 @@ class TenancyTests {
                 + " values ('ujia', 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', 1, 'CASH', 'DEBIT', '101.02'),"
                 + " ('ujia', 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', 1, 'CUSTOMER_ACCOUNT', 'CREDIT', '210.01')");
         owner.execute("insert into journal_counter (tenant_id, last_number) values ('ujia', 1)");
+        owner.execute("insert into approval_request (tenant_id, kind, subject_type, subject_id, maker, maker_branch_code, after,"
+                + " made_at, business_date, last_decision_date, status) values ('ujia', 'UJI_UBAH', 'UJI', '1', 'ujia.teller1', '001',"
+                + " '{}', now(), date '2020-01-02', date '2020-01-09', 'PENDING')");
+        owner.execute("insert into approval_setting (tenant_id, expiry_business_days) values ('ujia', 5)");
         // A journal and its lines commit together, or the database rejects the journal.
         owner.transaction(t -> {
             t.dsl().execute("insert into journal (tenant_id, number, business_date, posted_at, transaction_type, product,"
@@ -164,7 +169,7 @@ class TenancyTests {
                 "staff_member_username_key", "staff_member_email_key", "audit_record_pkey",
                 "gl_account_pkey", "gl_account_purpose_key", "journal_template_pkey", "journal_template_effective_key",
                 "journal_template_line_pkey", "journal_counter_pkey", "journal_pkey", "journal_idempotency_key",
-                "journal_line_pkey");
+                "journal_line_pkey", "approval_request_pkey", "approval_request_pending_key", "approval_setting_pkey");
     }
 
     @Test
