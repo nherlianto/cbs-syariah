@@ -31,8 +31,8 @@ import java.util.Objects;
  * @param before the subject's relevant fields before a change, or {@code null} where nothing changed
  *     or nothing existed before
  * @param after the subject's relevant fields after a change, the criteria of a search, or {@code null}
- * @param approvalRequestId the Approval Request (ADR 0011) whose approval applied this action, or
- *     {@code null} when it needed none
+ * @param approvalRequestId the Approval Request (ADR 0011) whose approval applied this action, or that
+ *     this action made, decided or expired; {@code null} when there is none
  * @param actorKind who acted: a staff member of the tenant, or a Platform Operator onboarding it
  */
 public record AuditableAction(

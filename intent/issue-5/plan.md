@@ -27,11 +27,12 @@ All in the package `approval`. It uses `audit`, `eod` and `security`, and no mod
 | `ApprovalRequests` | Implements `Approvals` |
 | `ApprovalDecisions` | List, approve, reject and withdraw |
 | `ApprovalHandlers` | Finds the handler of a kind. Two handlers for one kind, or a request of a kind with none, is an error |
+| `ApprovalContext` | The tenant check, the dates and the audit events that the others share |
 | `ApprovalExpiry` | Works out a request's last day, and marks overdue requests Expired with their audit record |
 | `BusinessDays` | Pure: adds N Monday-to-Friday days to a date |
 | `JooqApprovalRequests` | All SQL on the two tables |
 | `ApprovalController`, `ApprovalErrorHandler` | The endpoints and their problem details |
-| `ApprovalStatus`, `ApprovalView`, `ApprovalPage`, and exceptions for not found, not allowed and already decided | Values, responses and refusals |
+| `StoredRequest`, `ApprovalStatus`, `ApprovalView`, `ApprovalPage`, and exceptions for not found, not allowed and already decided | Values, responses and refusals |
 | `package-info.java` | Describes the public API |
 
 Every entry point calls `CurrentTenant.require()` first and checks that the staff member belongs to that tenant, as `StaffDirectory` does.
@@ -55,9 +56,11 @@ An expiry record names the caller, with `"automatic": true` in its after values 
 | File | Change |
 |---|---|
 | `StaffChangeRequests.java` (new) | Checks a create or update as `StaffDirectory` does today, then calls `Approvals.request`. The subject is the username with its tenant prefix |
-| `StaffMemberCreateHandler.java`, `StaffMemberUpdateHandler.java` (new) | The two kinds. `mayCheck` is the HQ role. They turn the stored values back into `NewStaffMember` or `StaffMember`, and translate exceptions as below |
-| `StaffDirectory.java` | `create` and `update` become the apply step: they take the Approval Request id and put it in the audit record. `update` also takes the expected current entry, locks the row and compares. The checks move into methods that `StaffChangeRequests` shares |
-| `StaffMemberRepository.java`, `JooqStaffMemberRepository.java` | Find by username with a row lock |
+| `StaffMemberCreateHandler.java`, `StaffMemberUpdateHandler.java`, and their base `StaffApprovalHandler.java` (new) | The two kinds. `mayCheck` is the HQ role. The base translates exceptions as below |
+| `StaffValues.java` (new) | Turns directory values into the maps that requests and audit records hold, and back |
+| `StaffMemberChangedException.java` (new) | The entry is no longer what it was when the change was asked for |
+| `StaffDirectory.java` | `create` and `update` become the apply step: they take the Approval Request id and put it in the audit record. `update` also takes the expected current entry, locks the row and compares. The checks move into `checkCreate` and `checkUpdate`, which `StaffChangeRequests` calls |
+| `StaffMemberRepository.java`, `JooqStaffMemberRepository.java` | Find by id with a row lock |
 | `StaffController.java` | `POST` and `PUT` call `StaffChangeRequests` and return 202 with `approvalRequestId` |
 | `StaffErrorHandler.java` | `PendingApprovalExistsException` gives 409 |
 
@@ -145,3 +148,11 @@ Then run spec-reviewer, security-reviewer and test-reviewer on the whole change.
 | R20 | The tests above |
 
 No golden, jqwik or EOD scenario test is needed: no money moves and nothing is calculated. Expiry across several business dates is tested by moving the date. The EOD sweep comes with #21.
+
+## Changes made while building
+
+- Steps 2 and 3 are one commit, because the list and the decisions share the repository and the tests' two kinds.
+- `ApplicationStartupTests` needed no edit: it reads its table list from `TenancyTests`.
+- A Keycloak user missing from the tenant gives 409 on approval, where the old `PUT` gave 404, so that assertion in `KeycloakWriteThroughTests` changed too.
+- A reject reason may not contain control characters, line breaks included, as for names in the directory.
+- `StaffMember` gains `with(changes)`, and `CLAUDE.md` gains a paragraph on using the module, beyond the module list.

@@ -105,17 +105,24 @@ class StaffDirectoryTenantTests {
         return new NewStaffMember(name, "Staf Baru", name + "@contoh.test", "001");
     }
 
+    /** A tenant's seeded entry as {@link #seedStaffMember} made it. */
+    static StaffMember current(long id, String tenantId) {
+        return new StaffMember(id, tenantId + ".staf", "Staf Uji", "staf@contoh.test", "001", StaffStatus.ACTIVE);
+    }
+
     static StaffMemberChanges changes() {
         return new StaffMemberChanges(null, "Diubah", "diubah@contoh.test", "001");
     }
 
-    /** All five operations on tenant A, each of which succeeds, or is refused for A's own rules, in A's transaction. */
+    /** Every operation on tenant A, each of which succeeds, or is refused for A's own rules, in A's transaction. */
     Map<String, Runnable> operationsOnTenantA(StaffUser actor) {
         return Map.of(
-                "create", () -> directory.create(member("baru"), actor),
+                "create", () -> directory.create(member("baru"), actor, 7),
+                "checkCreate", () -> directory.checkCreate(member("baru"), actor),
                 "find", () -> directory.find(idInA, actor),
                 "list", () -> directory.list(Optional.empty(), 0, 10, actor),
-                "update", () -> directory.update(idInA, changes(), actor),
+                "update", () -> directory.update(current(idInA, "ujia"), changes(), actor, 7),
+                "checkUpdate", () -> directory.checkUpdate(idInA, changes(), actor),
                 "createFirstHqStaff", () -> directory.createFirstHqStaff("ujia", List.of(member("hq1"), member("hq2")), OPERATOR));
     }
 
@@ -193,9 +200,10 @@ class StaffDirectoryTenantTests {
         assertThat(onTheOtherThread(() -> tenantScope.callInTenant("ujia",
                         () -> directory.list(Optional.empty(), 0, 10, STAFF_A))).content())
                 .extracting(StaffMember::username).containsExactly("ujia.staf");
-        long created = onTheOtherThread(() -> tenantScope.callInTenant("ujia", () -> directory.create(member("baru"), STAFF_A)));
+        long created = onTheOtherThread(() -> tenantScope.callInTenant("ujia", () -> directory.create(member("baru"), STAFF_A, 7)));
 
-        onTheOtherThread(() -> tenantScope.callInTenant("ujia", () -> directory.update(created, changes(), STAFF_A)));
+        onTheOtherThread(() -> tenantScope.callInTenant("ujia", () -> directory.update(
+                directory.checkUpdate(created, changes(), STAFF_A), changes(), STAFF_A, 7)));
 
         var row = owner.fetchSingle("select tenant_id, username, full_name from staff_member where id = ?", created);
         assertThat(row.intoList()).containsExactly("ujia", "ujia.baru", "Diubah");
@@ -209,7 +217,9 @@ class StaffDirectoryTenantTests {
     void inTenantBsScopeTenantAsStaffAreNotFound() {
         tenantScope.runInTenant("ujib", () -> {
             assertThatThrownBy(() -> directory.find(idInA, STAFF_B)).isInstanceOf(StaffMemberNotFoundException.class);
-            assertThatThrownBy(() -> directory.update(idInA, changes(), STAFF_B))
+            assertThatThrownBy(() -> directory.checkUpdate(idInA, changes(), STAFF_B))
+                    .isInstanceOf(StaffMemberNotFoundException.class);
+            assertThatThrownBy(() -> directory.update(current(idInA, "ujia"), changes(), STAFF_B, 7))
                     .isInstanceOf(StaffMemberNotFoundException.class);
         });
         assertNothingWasWrittenOrSentToKeycloak();

@@ -1,5 +1,6 @@
 package id.cbs.syariah.staff;
 
+import id.cbs.syariah.approval.PendingApprovalExistsException;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -33,6 +34,11 @@ class StaffErrorHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler
     ProblemDetail tenantHasHqStaff(TenantHasHqStaffException e, WebRequest request) {
+        return problem(HttpStatus.CONFLICT, e.getMessage(), Map.of(), request);
+    }
+
+    @ExceptionHandler
+    ProblemDetail pendingApprovalExists(PendingApprovalExistsException e, WebRequest request) {
         return problem(HttpStatus.CONFLICT, e.getMessage(), Map.of(), request);
     }
 

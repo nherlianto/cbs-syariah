@@ -62,6 +62,8 @@ class KeycloakWriteThroughTests {
 
     static final StaffTokens TOKENS = new StaffTokens();
     static final String HQ = TOKENS.bearer("ujia", "ujia.hq", "002", "hq");
+    /** Approves what HQ asks for. */
+    static final String CHECKER = TOKENS.bearer("ujia", "ujia.hq2", "001", "hq");
     static final String HQ_B = TOKENS.bearer("ujib", "ujib.hq", "001", "hq");
     static final String OPERATOR = TOKENS.platformOperatorBearer("platform.op1");
     static final List<String> TENANTS = List.of("ujia", "ujib", "ujic");
@@ -104,7 +106,7 @@ class KeycloakWriteThroughTests {
 
     @AfterEach
     void cleanUp() {
-        for (var table : List.of("staff_member", "branch", "business_date")) {
+        for (var table : List.of("approval_request", "staff_member", "branch", "business_date")) {
             owner.execute("delete from " + table + " where tenant_id in ('ujia', 'ujib', 'ujic')");
         }
         keycloak.deleteUsersOf(TENANTS.toArray(String[]::new));
@@ -132,9 +134,16 @@ class KeycloakWriteThroughTests {
                 .contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
+    /** The answer to a second HQ Staff Member approving the change just asked for, which is when it reaches Keycloak. */
+    ResultActions approve(ResultActions asked) throws Exception {
+        var answer = asked.andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+        long id = ((Number) JsonPath.read(answer, "$.approvalRequestId")).longValue();
+        return mvc.perform(post("/api/approvals/{id}/approve", id).header("Authorization", CHECKER));
+    }
+
     long create(String username, String email) throws Exception {
-        var result = postAs(HQ, body(username, email, "001")).andExpect(status().isCreated()).andReturn();
-        return ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
+        approve(postAs(HQ, body(username, email, "001"))).andExpect(status().isOk());
+        return ((Number) owner.fetchValue("select id from staff_member where tenant_id = 'ujia' and email = ?", email)).longValue();
     }
 
     int staffCount(String tenant) {
@@ -236,8 +245,8 @@ class KeycloakWriteThroughTests {
         var refreshToken = keycloak.logIn(userId, "ujia.staf.uji01");
         assertThat(keycloak.sessionCount(userId)).isOne();
 
-        putAs(HQ, id, """
-                {"fullName": "Staf Uji", "email": "uji01@contoh.test", "branchCode": "002"}""")
+        approve(putAs(HQ, id, """
+                {"fullName": "Staf Uji", "email": "uji01@contoh.test", "branchCode": "002"}"""))
                 .andExpect(status().isOk());
 
         assertThat(attribute(keycloak.user("ujia.staf.uji01"), "branch")).isEqualTo("002");
@@ -251,8 +260,8 @@ class KeycloakWriteThroughTests {
         var userId = (String) keycloak.user("ujia.staf.uji01").get("id");
         keycloak.logIn(userId, "ujia.staf.uji01");
 
-        putAs(HQ, id, """
-                {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "001"}""")
+        approve(putAs(HQ, id, """
+                {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "001"}"""))
                 .andExpect(status().isOk());
 
         var user = keycloak.user("ujia.staf.uji01");
@@ -264,15 +273,15 @@ class KeycloakWriteThroughTests {
     // AC4: the tenant check before every Admin API call; tenant and username never change
 
     @Test
-    void aKeycloakUserOfAnotherTenantIsAnswered404AndNothingChanges() throws Exception {
+    void aKeycloakUserOfAnotherTenantIsRefusedAndNothingChanges() throws Exception {
         long id = create("staf.uji01", "uji01@contoh.test");
         var userId = (String) keycloak.user("ujia.staf.uji01").get("id");
         keycloak.setAttribute(userId, "tenant", "ujib");
         var refreshToken = keycloak.logIn(userId, "ujia.staf.uji01");
 
-        putAs(HQ, id, """
-                {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "002"}""")
-                .andExpect(status().isNotFound());
+        approve(putAs(HQ, id, """
+                {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "002"}"""))
+                .andExpect(status().isConflict());
 
         var user = keycloak.user("ujia.staf.uji01");
         assertThat(attribute(user, "branch")).isEqualTo("001");
@@ -286,7 +295,7 @@ class KeycloakWriteThroughTests {
     void creatingAMemberWhoseKeycloakUserBelongsToAnotherTenantChangesNothing() throws Exception {
         var userId = keycloak.createUser("ujia.staf.uji01", "milik.b@contoh.test", "ujib", "001");
 
-        postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002")).andExpect(status().isConflict());
+        approve(postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002"))).andExpect(status().isConflict());
 
         assertThat(staffCount("ujia")).isZero();
         var user = keycloak.user("ujia.staf.uji01");
@@ -321,9 +330,9 @@ class KeycloakWriteThroughTests {
         putAs(HQ, id, """
                 {"username": "ujia.lain", "fullName": "Nama Baru", "email": "uji01@contoh.test", "branchCode": "002"}""")
                 .andExpect(status().isBadRequest());
-        putAs(HQ, id, """
+        approve(putAs(HQ, id, """
                 {"fullName": "Nama Baru", "email": "uji01@contoh.test", "branchCode": "002",
-                 "tenant": "ujib", "tenantId": "ujib", "attributes": {"tenant": ["ujib"]}}""")
+                 "tenant": "ujib", "tenantId": "ujib", "attributes": {"tenant": ["ujib"]}}"""))
                 .andExpect(status().isOk());
 
         var user = keycloak.user("ujia.staf.uji01");
@@ -358,7 +367,7 @@ class KeycloakWriteThroughTests {
         var userId = keycloak.createUser("ujia.staf.uji01", "lama@contoh.test", "ujia", "001");
         var refreshToken = keycloak.logIn(userId, "ujia.staf.uji01");
 
-        postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002")).andExpect(status().isConflict());
+        approve(postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002"))).andExpect(status().isConflict());
 
         assertThat(staffCount("ujia")).isZero();
         var user = keycloak.user("ujia.staf.uji01");
@@ -373,7 +382,7 @@ class KeycloakWriteThroughTests {
         var userId = keycloak.createUser("ujia.staf.uji01", "lama@contoh.test", "ujia", "001");
         grantHq(userId);
 
-        postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002")).andExpect(status().isConflict());
+        approve(postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002"))).andExpect(status().isConflict());
 
         assertThat(staffCount("ujia")).isZero();
         assertThat(keycloak.user("ujia.staf.uji01")).containsEntry("email", "lama@contoh.test");
@@ -387,7 +396,7 @@ class KeycloakWriteThroughTests {
         try {
             keycloak.admin().put().uri("/users/{id}/groups/{group}", userId, groupId).retrieve().toBodilessEntity();
 
-            postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002")).andExpect(status().isConflict());
+            approve(postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002"))).andExpect(status().isConflict());
 
             assertThat(staffCount("ujia")).isZero();
             assertThat(keycloak.user("ujia.staf.uji01")).containsEntry("email", "lama@contoh.test");
@@ -402,7 +411,7 @@ class KeycloakWriteThroughTests {
         var userId = keycloak.createUser("ujia.staf.uji01", "lama@contoh.test", "ujia", "001");
         keycloak.setEnabled(userId, false);
 
-        postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002")).andExpect(status().isConflict());
+        approve(postAs(HQ, body("staf.uji01", "uji01@contoh.test", "002"))).andExpect(status().isConflict());
 
         assertThat(staffCount("ujia")).isZero();
         assertThat(keycloak.user("ujia.staf.uji01")).containsEntry("enabled", false).containsEntry("email", "lama@contoh.test");
@@ -414,8 +423,8 @@ class KeycloakWriteThroughTests {
         var userId = (String) keycloak.user("ujia.staf.uji01").get("id");
         keycloak.setEnabled(userId, false);
 
-        putAs(HQ, id, """
-                {"fullName": "Nama Baru", "email": "uji01@contoh.test", "branchCode": "002"}""")
+        approve(putAs(HQ, id, """
+                {"fullName": "Nama Baru", "email": "uji01@contoh.test", "branchCode": "002"}"""))
                 .andExpect(status().isOk());
 
         var user = keycloak.user("ujia.staf.uji01");
@@ -430,9 +439,9 @@ class KeycloakWriteThroughTests {
         var change = """
                 {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "002"}""";
 
-        putAs(HQ, id, change).andExpect(status().isOk());
+        approve(putAs(HQ, id, change)).andExpect(status().isOk());
         var refreshToken = keycloak.logIn(userId, "ujia.staf.uji01");
-        putAs(HQ, id, change).andExpect(status().isOk());
+        approve(putAs(HQ, id, change)).andExpect(status().isOk());
 
         var user = keycloak.user("ujia.staf.uji01");
         assertThat(attribute(user, "branch")).isEqualTo("002");
@@ -445,7 +454,7 @@ class KeycloakWriteThroughTests {
     void whenTheDatabaseRollsBackAfterKeycloakSucceededTheKeycloakChangeIsUndone() {
         var staff = TestStaff.staff("ujia", "ujia.hq", "002", StaffRole.HQ);
         assertThatThrownBy(() -> TestStaff.runAs(staff, () -> tx.executeWithoutResult(s -> {
-            directory.create(new NewStaffMember("staf.uji01", "Staf Uji", "uji01@contoh.test", "001"), staff);
+            directory.create(new NewStaffMember("staf.uji01", "Staf Uji", "uji01@contoh.test", "001"), staff, 7);
             assertThat(keycloak.user("ujia.staf.uji01")).as("created inside the transaction").isNotNull();
             throw new IllegalStateException("gagal setelah Keycloak");
         }))).isInstanceOf(IllegalStateException.class).hasMessage("gagal setelah Keycloak");
@@ -460,7 +469,8 @@ class KeycloakWriteThroughTests {
         var staff = TestStaff.staff("ujia", "ujia.hq", "002", StaffRole.HQ);
 
         assertThatThrownBy(() -> TestStaff.runAs(staff, () -> tx.executeWithoutResult(s -> {
-            directory.update(id, new StaffMemberChanges(null, "Nama Baru", "baru@contoh.test", "002"), staff);
+            var changes = new StaffMemberChanges(null, "Nama Baru", "baru@contoh.test", "002");
+            directory.update(directory.checkUpdate(id, changes, staff), changes, staff, 7);
             var changed = keycloak.user("ujia.staf.uji01");
             assertThat(attribute(changed, "branch")).as("changed inside the transaction").isEqualTo("002");
             assertThat(changed).containsEntry("email", "baru@contoh.test");
@@ -474,8 +484,8 @@ class KeycloakWriteThroughTests {
     }
 
     @Test
-    void whenKeycloakCannotSendTheEmailTheCreateIs502AndNothingIsLeftBehind() throws Exception {
-        breakSmtp(() -> postAs(HQ, body("staf.uji01", "uji01@contoh.test", "001"))
+    void whenKeycloakCannotSendTheEmailTheApprovalIs502AndNothingIsLeftBehind() throws Exception {
+        breakSmtp(() -> approve(postAs(HQ, body("staf.uji01", "uji01@contoh.test", "001")))
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.status").value(502)));
 
@@ -492,8 +502,8 @@ class KeycloakWriteThroughTests {
         // Keycloak refuses: another tenant's user holds the email, which the directory cannot see.
         keycloak.createUser("ujib.lain", "baru@contoh.test", "ujib", "001");
 
-        putAs(HQ, id, """
-                {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "002"}""")
+        approve(putAs(HQ, id, """
+                {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "002"}"""))
                 .andExpect(status().isConflict());
 
         var row = owner.fetchSingle("select full_name, email, branch_code from staff_member where id = ?", id);

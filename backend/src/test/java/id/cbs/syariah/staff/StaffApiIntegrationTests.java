@@ -74,8 +74,11 @@ class StaffApiIntegrationTests {
     static final StaffTokens TOKENS = new StaffTokens();
     /** The HQ actor sits at branch 002; members are created at 001, so the audit must use the actor's. */
     static final String HQ = TOKENS.bearer(TENANT_A, "ujia.hq", "002", "hq");
+    /** Approves what HQ asks for, and so is who the change is audited under. */
+    static final String CHECKER = TOKENS.bearer(TENANT_A, "ujia.hq2", "002", "hq");
     static final String TELLER = TOKENS.bearer(TENANT_A, "ujia.teller", "001", "teller");
     static final String HQ_B = TOKENS.bearer(TENANT_B, "ujib.hq", "001", "hq");
+    static final String CHECKER_B = TOKENS.bearer(TENANT_B, "ujib.hq2", "001", "hq");
     /** Not the wall-clock date, so code reading LocalDate.now() for the audit fails. */
     static final LocalDate BUSINESS_DATE = LocalDate.of(2020, 1, 2);
     /** Tenant B's date differs, so reading another tenant's business date fails. */
@@ -127,7 +130,7 @@ class StaffApiIntegrationTests {
 
     @AfterEach
     void cleanUp() {
-        for (var table : List.of("staff_member", "branch", "business_date")) {
+        for (var table : List.of("approval_request", "staff_member", "branch", "business_date")) {
             owner.execute("delete from " + table + " where tenant_id in ('ujia', 'ujib')");
         }
     }
@@ -172,20 +175,39 @@ class StaffApiIntegrationTests {
     }
 
     long createAs(String token, String username, String email) throws Exception {
-        var result = postAs(token, body(username, "Staf Uji", email, "001")).andExpect(status().isCreated()).andReturn();
-        return ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
+        boolean inA = token.equals(HQ);
+        approve(postAs(token, body(username, "Staf Uji", email, "001")), inA ? CHECKER : CHECKER_B);
+        return idOf(inA ? TENANT_A : TENANT_B, username);
+    }
+
+    /** A second HQ Staff Member approves the change just asked for, which applies it. */
+    void approve(ResultActions asked, String checker) throws Exception {
+        var answer = asked.andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+        long id = ((Number) JsonPath.read(answer, "$.approvalRequestId")).longValue();
+        mvc.perform(post("/api/approvals/{id}/approve", id).header("Authorization", checker)).andExpect(status().isOk());
+    }
+
+    /** The id of a tenant's member, by the username without the tenant's prefix. */
+    long idOf(String tenantId, String username) {
+        return ((Number) owner.fetchValue("select id from staff_member where tenant_id = ? and username = ?", tenantId,
+                tenantId + "." + username)).longValue();
+    }
+
+    /** What was published about staff members, leaving out the Approval Requests themselves. */
+    List<AuditableAction> staffActions() {
+        return events.stream(AuditableAction.class).filter(a -> a.subjectType().equals("STAFF_MEMBER")).toList();
+    }
+
+    int requestCount() {
+        return owner.fetchCount(DSL.table("approval_request"), DSL.field("tenant_id").in(TENANT_A, TENANT_B));
     }
 
     // AC1
 
     @Test
-    void createReturns201WithIdAndTheUserIsActive() throws Exception {
-        var result = postAs(HQ, body("staf.uji01", "Staf Uji Satu", "uji01@contoh.test", "001"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.id").isNumber())
-                .andReturn();
-        long id = ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
-        assertThat(result.getResponse().getHeader("Location")).endsWith("/api/users/" + id);
+    void aCreatedUserIsActiveOnceApproved() throws Exception {
+        approve(postAs(HQ, body("staf.uji01", "Staf Uji Satu", "uji01@contoh.test", "001")), CHECKER);
+        long id = idOf(TENANT_A, "staf.uji01");
 
         mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
                 .andExpect(status().isOk())
@@ -199,12 +221,10 @@ class StaffApiIntegrationTests {
 
     @Test
     void statusCannotBeChosenOnCreate() throws Exception {
-        var result = postAs(HQ, """
+        approve(postAs(HQ, """
                         {"username": "staf.uji01", "fullName": "Staf Uji", "email": "uji01@contoh.test",
-                         "branchCode": "001", "status": "INACTIVE"}""")
-                .andExpect(status().isCreated())
-                .andReturn();
-        long id = ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
+                         "branchCode": "001", "status": "INACTIVE"}"""), CHECKER);
+        long id = idOf(TENANT_A, "staf.uji01");
 
         mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
                 .andExpect(jsonPath("$.status").value("ACTIVE"));
@@ -220,6 +240,7 @@ class StaffApiIntegrationTests {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errors.username").exists());
         assertThat(staffCount()).isEqualTo(1);
+        assertThat(requestCount()).as("only the first").isEqualTo(1);
     }
 
     @Test
@@ -230,6 +251,7 @@ class StaffApiIntegrationTests {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errors.email").exists());
         assertThat(staffCount()).isEqualTo(1);
+        assertThat(requestCount()).as("only the first").isEqualTo(1);
     }
 
     @Test
@@ -240,6 +262,7 @@ class StaffApiIntegrationTests {
         putAs(HQ, second, changes("Staf Uji", "uji01@contoh.test", "001"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errors.email").exists());
+        assertThat(requestCount()).as("requests made, all approved").isEqualTo(2);
     }
 
     /**
@@ -292,6 +315,7 @@ class StaffApiIntegrationTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.email").exists());
         assertThat(staffCount()).isZero();
+        assertThat(requestCount()).isZero();
     }
 
     @Test
@@ -300,6 +324,7 @@ class StaffApiIntegrationTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.branchCode").exists());
         assertThat(staffCount()).isZero();
+        assertThat(requestCount()).isZero();
     }
 
     @Test
@@ -310,6 +335,7 @@ class StaffApiIntegrationTests {
                 .andExpect(jsonPath("$.errors.fullName").exists())
                 .andExpect(jsonPath("$.errors.branchCode").exists());
         assertThat(staffCount()).isZero();
+        assertThat(requestCount()).isZero();
     }
 
     @Test
@@ -321,6 +347,7 @@ class StaffApiIntegrationTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.username").exists());
         assertThat(staffCount()).isZero();
+        assertThat(requestCount()).isZero();
     }
 
     @Test
@@ -340,7 +367,9 @@ class StaffApiIntegrationTests {
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.branchCode").exists());
         assertThat(staffCount()).isZero();
 
-        postAs(HQ, body(user64, name200, email254, "001")).andExpect(status().isCreated());
+        approve(postAs(HQ, body(user64, name200, email254, "001")), CHECKER);
+        assertThat(owner.fetchSingle("select username, full_name, email from staff_member where tenant_id = 'ujia'").intoList())
+                .containsExactly("ujia." + user64, name200, email254);
     }
 
     @Test
@@ -357,6 +386,7 @@ class StaffApiIntegrationTests {
         mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
                 .andExpect(jsonPath("$.email").value("uji01@contoh.test"))
                 .andExpect(jsonPath("$.branchCode").value("001"));
+        assertThat(requestCount()).as("requests made, all approved").isEqualTo(1);
     }
 
     // AC4
@@ -443,6 +473,7 @@ class StaffApiIntegrationTests {
                 .andExpect(status().isNotFound());
         putAs(HQ, 999_999, changes("Staf Uji", "uji01@contoh.test", "001"))
                 .andExpect(status().isNotFound());
+        assertThat(requestCount()).as("requests made, all approved").isEqualTo(0);
     }
 
     @Test
@@ -459,15 +490,9 @@ class StaffApiIntegrationTests {
         var longAgo = OffsetDateTime.parse("2020-01-01T00:00:00Z");
         owner.execute("update staff_member set created_at = ?::timestamptz, updated_at = ?::timestamptz where id = ?", longAgo, longAgo, id);
 
-        putAs(HQ, id, """
+        approve(putAs(HQ, id, """
                         {"fullName": "Nama Baru", "email": "baru@contoh.test", "branchCode": "002",
-                         "status": "INACTIVE"}""")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.username").value("ujia.staf.uji01"))
-                .andExpect(jsonPath("$.fullName").value("Nama Baru"))
-                .andExpect(jsonPath("$.email").value("baru@contoh.test"))
-                .andExpect(jsonPath("$.branchCode").value("002"))
-                .andExpect(jsonPath("$.status").value("ACTIVE"));
+                         "status": "INACTIVE"}"""), CHECKER);
 
         mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
                 .andExpect(jsonPath("$.username").value("ujia.staf.uji01"))
@@ -492,14 +517,16 @@ class StaffApiIntegrationTests {
         mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
                 .andExpect(jsonPath("$.username").value("ujia.staf.uji01"))
                 .andExpect(jsonPath("$.fullName").value("Staf Uji"));
+        assertThat(requestCount()).as("requests made, all approved").isEqualTo(1);
     }
 
     @Test
     void putMayRepeatTheCurrentUsername() throws Exception {
         long id = create("staf.uji01", "uji01@contoh.test");
 
-        putAs(HQ, id, body("staf.uji01", "Nama Baru", "uji01@contoh.test", "001"))
-                .andExpect(status().isOk())
+        approve(putAs(HQ, id, body("staf.uji01", "Nama Baru", "uji01@contoh.test", "001")), CHECKER);
+
+        mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
                 .andExpect(jsonPath("$.fullName").value("Nama Baru"));
     }
 
@@ -517,6 +544,7 @@ class StaffApiIntegrationTests {
         assertThat(staffCount()).isEqualTo(1);
         mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ))
                 .andExpect(jsonPath("$.fullName").value("Staf Uji"));
+        assertThat(requestCount()).as("requests made, all approved").isEqualTo(1);
     }
 
     /** The role check comes before validation, so non-HQ staff learn nothing from field errors. */
@@ -563,7 +591,8 @@ class StaffApiIntegrationTests {
         putAs(operator, id, changes("Nama Baru", "uji01@contoh.test", "001")).andExpect(status().isForbidden());
 
         assertThat(staffCount()).isOne();
-        assertThat(events.stream(AuditableAction.class)).extracting(AuditableAction::action)
+        assertThat(requestCount()).as("only the create above").isOne();
+        assertThat(staffActions()).extracting(AuditableAction::action)
                 .containsExactly("STAFF_MEMBER_CREATED");
     }
 
@@ -601,6 +630,7 @@ class StaffApiIntegrationTests {
                 .andExpect(jsonPath("$.fullName").value("Staf Uji"))
                 .andExpect(jsonPath("$.email").value("uji01@contoh.test"));
         assertThat(owner.fetchValue("select tenant_id from staff_member where id = ?", id)).isEqualTo(TENANT_A);
+        assertThat(requestCount()).as("requests made, all approved").isEqualTo(1);
     }
 
     /** Row-level security on staff_member itself, below the API: tenant B's transactions cannot touch A's rows. */
@@ -633,12 +663,10 @@ class StaffApiIntegrationTests {
 
     @Test
     void membersAreCreatedInTheCallersTenantWhateverTheBodySays() throws Exception {
-        var result = postAs(HQ, """
+        approve(postAs(HQ, """
                         {"username": "staf.uji01", "fullName": "Staf Uji", "email": "uji01@contoh.test",
-                         "branchCode": "001", "tenantId": "ujib", "tenant_id": "ujib", "tenant": "ujib"}""")
-                .andExpect(status().isCreated())
-                .andReturn();
-        long id = ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
+                         "branchCode": "001", "tenantId": "ujib", "tenant_id": "ujib", "tenant": "ujib"}"""), CHECKER);
+        long id = idOf(TENANT_A, "staf.uji01");
 
         assertThat(owner.fetchValue("select tenant_id from staff_member where id = ?", id)).isEqualTo(TENANT_A);
         assertThat(staffCount(TENANT_B)).isZero();
@@ -670,9 +698,9 @@ class StaffApiIntegrationTests {
     void theAuditUsesTheCallersTenantAndBusinessDate() throws Exception {
         createAs(HQ_B, "staf.uji01", "uji01@contoh.test");
 
-        assertThat(events.stream(AuditableAction.class)).singleElement().satisfies(a -> {
+        assertThat(staffActions()).singleElement().satisfies(a -> {
             assertThat(a.tenantId()).isEqualTo(TENANT_B);
-            assertThat(a.username()).isEqualTo("ujib.hq");
+            assertThat(a.username()).as("the checker applied it").isEqualTo("ujib.hq2");
             assertThat(a.businessDate()).isEqualTo(BUSINESS_DATE_B);
         });
     }
@@ -684,11 +712,11 @@ class StaffApiIntegrationTests {
         Instant before = Instant.now();
         long id = create("staf.uji01", "uji01@contoh.test");
         mvc.perform(get("/api/users/{id}", id).header("Authorization", HQ)).andExpect(status().isOk());
-        putAs(HQ, id, changes("Nama Baru", "uji01@contoh.test", "001")).andExpect(status().isOk());
+        approve(putAs(HQ, id, changes("Nama Baru", "uji01@contoh.test", "001")), CHECKER);
         mvc.perform(get("/api/users").header("Authorization", HQ)).andExpect(status().isOk());
         Instant after = Instant.now();
 
-        var audited = events.stream(AuditableAction.class).toList();
+        var audited = staffActions();
         assertThat(audited).extracting(AuditableAction::action).containsExactly(
                 "STAFF_MEMBER_CREATED", "STAFF_MEMBER_VIEWED", "STAFF_MEMBER_UPDATED", "STAFF_MEMBER_LISTED");
         assertThat(audited).extracting(AuditableAction::subjectId)
@@ -696,7 +724,8 @@ class StaffApiIntegrationTests {
         assertThat(audited).allSatisfy(a -> {
             assertThat(a.subjectType()).isEqualTo("STAFF_MEMBER");
             assertThat(a.tenantId()).isEqualTo(TENANT_A);
-            assertThat(a.username()).isEqualTo("ujia.hq");
+            boolean applied = a.action().equals("STAFF_MEMBER_CREATED") || a.action().equals("STAFF_MEMBER_UPDATED");
+            assertThat(a.username()).isEqualTo(applied ? "ujia.hq2" : "ujia.hq");
             assertThat(a.branchCode()).isEqualTo("002");
             assertThat(a.businessDate()).isEqualTo(BUSINESS_DATE);
             assertThat(a.occurredAt()).isBetween(before, after);

@@ -5,3 +5,15 @@ Maker-checker applies to many actions across modules: Staff Member changes, acco
 ## Considered Options
 
 - **Pending state inside each module.** Simpler for the first case, but the shared rules would be re-implemented, and drift, in five or more modules.
+
+## Consequences
+
+- **One Pending request per subject.** A second request for the same record is refused, for every kind, until the first is decided or expires.
+- **Applying is atomic.** The Approved status, the change and both audit records commit together. A handler checks again that the record still matches "before"; if not, the request stays Pending, and the checker rejects it or the maker withdraws it.
+- **Another system may fail.** A handler calls it last. Everything then rolls back, the request stays Pending with a fixed error code, and approving again is safe.
+- **The change is audited under the checker**, whose action applied it, with the Approval Request id. The request names the maker.
+- **The maker may be the staff member the request is about** (issue #5, C1). A tenant starts with two HQ Staff Members, and if one could only be changed at the other's request, nobody would be left to check it. Someone else still has to approve. A module may refuse such requests for its own kinds, as role changes will (issue #4).
+- **Expiry counts Monday to Friday** and ignores public holidays, because there is no holiday calendar (C3). The default is 5 business days, and a tenant may have its own setting. The last day is fixed when the request is made.
+- **Nobody decides an expiry.** Until EOD has a sweep (issue #21), a request expires when it is listed, acted on, or stands in the way of a new one. The audit record names the staff member whose action brought it to light, marked as automatic (C2). The sweep will use the system actor that #21 adds.
+- **Who may check depends on the kind, not on the request.** Listings filter by kind in the database. A kind whose checkers are limited to their branch needs the handler's interface extended first.
+- **A request about a staff member is hidden from them only in the approvals list.** An HQ Staff Member can still find it in the audit log, which HQ reads in full, but cannot decide it. Revisit this for role changes (issue #4) if the subject must not know.

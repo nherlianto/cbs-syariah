@@ -61,6 +61,15 @@ class JooqStaffMemberRepository implements StaffMemberRepository {
     }
 
     @Override
+    public Optional<StaffMember> findByIdForUpdate(long id) {
+        return dsl.select(ID, USERNAME, FULL_NAME, EMAIL, BRANCH_CODE, STATUS)
+                .from(STAFF_MEMBER)
+                .where(ID.eq(id))
+                .forUpdate()
+                .fetchOptional(JooqStaffMemberRepository::toStaffMember);
+    }
+
+    @Override
     public boolean existsByUsername(String username) {
         return dsl.fetchExists(STAFF_MEMBER, USERNAME.eq(username));
     }

@@ -12,7 +12,6 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -32,6 +31,10 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>Every operation first checks that the transaction has a tenant, and that it is the actor's (for
  * onboarding, the tenant being onboarded), and otherwise throws {@link IllegalStateException}. That
  * is a programming mistake, not a client error, so {@link StaffErrorHandler} does not map it.
+ *
+ * <p>HQ's creates and updates are applied only once a second HQ Staff Member approves them (ADR 0011):
+ * {@link StaffChangeRequests} calls the {@code check} methods when one is asked for, and the approval
+ * handlers call {@link #create} and {@link #update}, on behalf of the checker, when it is approved.
  *
  * <p>Creating or updating an entry writes through to the Staff Member's Keycloak user
  * ({@link StaffAccounts}, ADR 0012) as the last step of the transaction, so if Keycloak fails the
@@ -90,14 +93,22 @@ class StaffDirectory {
         this.currentTenant = currentTenant;
     }
 
+    /** Refuses what {@link #create} would refuse now, and returns the member with the tenant prefix on the username. */
+    @Transactional
+    NewStaffMember checkCreate(NewStaffMember member, StaffUser actor) {
+        var prefixed = withTenantPrefix(member, actingInTheirTenant(actor).tenantId());
+        requireCreatable(prefixed);
+        return prefixed;
+    }
+
     /**
      * Adds an {@link StaffStatus#ACTIVE} staff member, creates their Keycloak user, and returns the
      * id. The tenant prefix is added to the username unless it already has it.
      */
     @Transactional
-    long create(NewStaffMember member, StaffUser actor) {
-        var who = actingInTheirTenant(actor);
-        var created = insert(withTenantPrefix(member, who.tenantId()), who, businessDates.today());
+    long create(NewStaffMember member, StaffUser checker, long approvalRequestId) {
+        var who = actingInTheirTenant(checker);
+        var created = insert(withTenantPrefix(member, who.tenantId()), who, businessDates.today(), approvalRequestId);
         accounts.create(who.tenantId(), List.of(StaffAccount.of(created, Set.of())));
         return created.id();
     }
@@ -135,13 +146,13 @@ class StaffDirectory {
         var who = Actor.platformOperator(tenantId, operator);
         var created = new ArrayList<StaffMember>();
         for (var member : prefixed) {
-            created.add(insert(member, who, businessDate));
+            created.add(insert(member, who, businessDate, null));
         }
         accounts.create(tenantId, created.stream().map(m -> StaffAccount.of(m, Set.of(StaffRole.HQ))).toList());
         return List.copyOf(created);
     }
 
-    private StaffMember insert(NewStaffMember member, Actor who, LocalDate businessDate) {
+    private void requireCreatable(NewStaffMember member) {
         requireKnownBranch(member.branchCode());
         if (repository.existsByUsername(member.username())) {
             throw new DuplicateStaffMemberException("username");
@@ -149,9 +160,14 @@ class StaffDirectory {
         if (repository.findIdByEmailIgnoringCase(member.email()).isPresent()) {
             throw new DuplicateStaffMemberException("email");
         }
+    }
+
+    private StaffMember insert(NewStaffMember member, Actor who, LocalDate businessDate, Long approvalRequestId) {
+        requireCreatable(member);
         long id = repository.insert(member, StaffStatus.ACTIVE, clock.instant());
         var created = repository.findById(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
-        audit("STAFF_MEMBER_CREATED", String.valueOf(id), who, businessDate, null, auditValues(created));
+        audit("STAFF_MEMBER_CREATED", String.valueOf(id), who, businessDate, null, StaffValues.of(created),
+                approvalRequestId);
         return created;
     }
 
@@ -161,7 +177,7 @@ class StaffDirectory {
     StaffMember find(long id, StaffUser actor) {
         var who = actingInTheirTenant(actor);
         var member = repository.findById(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
-        audit("STAFF_MEMBER_VIEWED", String.valueOf(id), who, businessDates.today(), null, null);
+        audit("STAFF_MEMBER_VIEWED", String.valueOf(id), who, businessDates.today(), null, null, null);
         return member;
     }
 
@@ -175,31 +191,39 @@ class StaffDirectory {
             throw new InvalidStaffMemberException("size", "must be between 1 and " + MAX_PAGE_SIZE);
         }
         var result = repository.findPage(status, page, size);
-        audit("STAFF_MEMBER_LISTED", null, who, businessDates.today(), null, null);
+        audit("STAFF_MEMBER_LISTED", null, who, businessDates.today(), null, null, null);
         return result;
+    }
+
+    /** Refuses what {@link #update} would refuse now, and returns the current entry. */
+    @Transactional
+    StaffMember checkUpdate(long id, StaffMemberChanges changes, StaffUser actor) {
+        var who = actingInTheirTenant(actor);
+        var current = repository.findById(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
+        requireUpdatable(current, changes, who);
+        return current;
     }
 
     /**
      * Changes full name, email and branch, here and on the Keycloak user; a new branch also ends
      * the Staff Member's Keycloak sessions. The username, tenant and status are left as they are.
+     *
+     * @param expected the entry as it was when the change was asked for
+     * @throws StaffMemberChangedException when the entry has changed since
      */
     @Transactional
-    StaffMember update(long id, StaffMemberChanges changes, StaffUser actor) {
-        var who = actingInTheirTenant(actor);
-        var current = repository.findById(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
-        if (changes.username() != null
-                && !prefixed(changes.username(), who.tenantId()).equals(current.username())) {
-            throw new InvalidStaffMemberException("username", "cannot be changed");
+    StaffMember update(StaffMember expected, StaffMemberChanges changes, StaffUser checker, long approvalRequestId) {
+        var who = actingInTheirTenant(checker);
+        long id = expected.id();
+        var current = repository.findByIdForUpdate(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
+        if (!current.equals(expected)) {
+            throw new StaffMemberChangedException();
         }
-        requireKnownBranch(changes.branchCode());
-        var emailOwner = repository.findIdByEmailIgnoringCase(changes.email());
-        if (emailOwner.isPresent() && emailOwner.get() != id) {
-            throw new DuplicateStaffMemberException("email");
-        }
+        requireUpdatable(current, changes, who);
         repository.update(id, changes.fullName(), changes.email(), changes.branchCode(), clock.instant());
         var updated = repository.findById(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
-        audit("STAFF_MEMBER_UPDATED", String.valueOf(id), who, businessDates.today(), auditValues(current),
-                auditValues(updated));
+        audit("STAFF_MEMBER_UPDATED", String.valueOf(id), who, businessDates.today(), StaffValues.of(current),
+                StaffValues.of(updated), approvalRequestId);
         try {
             accounts.update(who.tenantId(), StaffAccount.of(updated, Set.of()),
                     !current.branchCode().equals(updated.branchCode()));
@@ -208,6 +232,18 @@ class StaffDirectory {
             throw new StaffMemberNotFoundException(id);
         }
         return updated;
+    }
+
+    private void requireUpdatable(StaffMember current, StaffMemberChanges changes, Actor who) {
+        if (changes.username() != null
+                && !prefixed(changes.username(), who.tenantId()).equals(current.username())) {
+            throw new InvalidStaffMemberException("username", "cannot be changed");
+        }
+        requireKnownBranch(changes.branchCode());
+        var emailOwner = repository.findIdByEmailIgnoringCase(changes.email());
+        if (emailOwner.isPresent() && emailOwner.get() != current.id()) {
+            throw new DuplicateStaffMemberException("email");
+        }
     }
 
     /** The acting staff member; fails unless the transaction belongs to their tenant. */
@@ -255,7 +291,7 @@ class StaffDirectory {
 
     /** Published in the caller's transaction; the audit module saves it there or fails the action. */
     private void audit(String action, String subjectId, Actor who, LocalDate businessDate,
-            Map<String, Object> before, Map<String, Object> after) {
+            Map<String, Object> before, Map<String, Object> after, Long approvalRequestId) {
         if (who.isPlatformOperator()) {
             events.publishEvent(AuditableAction.byPlatformOperator(action, SUBJECT_TYPE, subjectId, who.tenantId(),
                     who.username(), businessDate, clock.instant(), before, after));
@@ -263,18 +299,6 @@ class StaffDirectory {
         }
         events.publishEvent(new AuditableAction(
                 action, SUBJECT_TYPE, subjectId, who.tenantId(), who.username(), who.branchCode(),
-                businessDate, clock.instant(), before, after, null));
-    }
-
-    /** Every field of the entry; the directory holds no passwords or other secrets. */
-    private static Map<String, Object> auditValues(StaffMember member) {
-        var values = new LinkedHashMap<String, Object>();
-        values.put("id", member.id());
-        values.put("username", member.username());
-        values.put("fullName", member.fullName());
-        values.put("email", member.email());
-        values.put("branchCode", member.branchCode());
-        values.put("status", member.status().name());
-        return values;
+                businessDate, clock.instant(), before, after, approvalRequestId));
     }
 }
