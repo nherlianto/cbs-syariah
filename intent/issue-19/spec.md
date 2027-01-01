@@ -22,8 +22,8 @@ An earlier build of this issue, PR #23, was closed without merging. Its design i
 - **R4.** A module posts by naming a transaction type, a product, an idempotency key, a reference, and one or more amounts, each with a role and a branch. It gets back the journal number, and whether this call posted it (R7). It cannot name a GL account, a side, a date or a tenant. (Criterion 3)
 - **R5.** The template version used is the one with the latest effective date on or before the tenant's current business date. (Criterion 3)
 - **R6.** Posting happens in the caller's transaction. Without one, the call fails. If the ledger rejects a posting, the caller's transaction cannot commit, even when the caller catches the exception. (Goal)
-- **R7.** Posting again with the same idempotency key in the same tenant returns the existing journal's number and posts nothing. The result says that the journal was already there, because the caller must then not apply its subledger change a second time. This holds when the two calls run at the same time, and when the second comes on a later business date. Reusing a key for a *different* posting is concern C1. (Criterion 4)
-- **R8.** A journal records the tenant's current business date, the wall-clock time, the template version, the reference and the acting staff member. Postings with no staff member are concern C2. (Criterion 5)
+- **R7.** Posting again with the same idempotency key in the same tenant returns the existing journal's number and posts nothing. The result says that the journal was already there, because the caller must then not apply its subledger change a second time. This holds when the two calls run at the same time, and when the second comes on a later business date. Reusing a key for a *different* posting is rejected (C1). (Criterion 4)
+- **R8.** A journal records the tenant's current business date, the wall-clock time, the template version, the reference and the acting staff member. Without a staff member, posting throws `IllegalStateException` (C2). (Criterion 5)
 - **R9.** A journal and its lines cannot be changed or deleted. The application's database role has no `UPDATE` or `DELETE` grant on them, and the database also refuses both for the tables' owner. (Criterion 5)
 - **R10.** A posting whose debits and credits differ is rejected and leaves nothing behind: no journal, no lines, no used number. The ledger checks this before it writes. The database checks it again and refuses an unbalanced journal, overall or within a branch, and a journal whose lines are missing or added later. (Criteria 6, 7)
 - **R11.** A posting is rejected when no template is in force, a role is not in the template, a branch does not exist in the tenant, an amount is zero or negative, or RAK is needed and the tenant has no RAK account. (Criteria 3, 7)
@@ -34,7 +34,7 @@ An earlier build of this issue, PR #23, was closed without merging. Its design i
 **Inquiry**
 
 - **R15.** `GET /api/journals` lists journals newest first, filtered by any of business date range, reference and GL account, and paged. `GET /api/journals/{number}` returns one. No endpoint posts, changes or deletes a journal. (Criterion 9)
-- **R16.** HQ and ACCOUNTING see every line of their tenant's journals. Other staff see only lines of their own branch. A journal with no line in their branch is absent from their list and gives 404, the same answer as a number that does not exist. A GL account filter matches only lines the caller may see. ACCOUNTING's access is concern C3. (Criterion 9)
+- **R16.** HQ and ACCOUNTING see every line of their tenant's journals. Other staff see only lines of their own branch. A journal with no line in their branch is absent from their list and gives 404, the same answer as a number that does not exist. A GL account filter matches only lines the caller may see. ACCOUNTING's access is decided in C3. (Criterion 9)
 - **R17.** Every inquiry is audited as a view, including one that ends in 404. (Criterion 9)
 
 **Isolation**
@@ -58,6 +58,7 @@ An earlier build of this issue, PR #23, was closed without merging. Its design i
 | Any other rejection in R11, or the key conflict in C1 | `PostingRejectedException` |
 | No active transaction | `IllegalTransactionStateException` |
 | No tenant | `IllegalStateException`, from `CurrentTenant.require()` |
+| No staff member (C2) | `IllegalStateException` |
 
 None of these is mapped to an HTTP status here, because the ledger has no posting endpoint. The product module that calls it decides what its user sees.
 
@@ -104,7 +105,7 @@ Each inquiry publishes an `AuditableAction` in the transaction of the read: `JOU
 
 ### Decision records
 
-The build stage amends **ADR 0013** with the decisions on C1, C2 and C4, and the branch visibility rule in **`CLAUDE.md`** if C3 is accepted.
+The build stage amends **ADR 0013** with the decisions on C1, C2 and C4, and the branch visibility rule in **`CLAUDE.md`** with the exception in C3.
 
 ## How each constraint is met
 
@@ -148,21 +149,21 @@ C1. **Reusing an idempotency key for a different posting.** Criterion 4 says a r
 - Option B: follow the criterion literally and always return the existing journal. A bug in a product module could then change a subledger with no matching journal, which only the EOD control-account check would catch.
 
 Owner: accounting
-Decision: pending
+Decision: Option A (2027-01-01).
 
 C2. **Who a journal names when no staff member is acting.** Criterion 5 asks for the acting staff member. ADR 0013 also has EOD post journals, and EOD has no staff member. The audit log has the same gap, recorded on #21.
 - Option A (recommended): for now, posting requires a staff member and throws `IllegalStateException` without one. #21 adds a system actor to journals and the audit log together, once compliance has approved how it is recorded. That only adds to the table, so nothing posted before it changes.
 - Option B: define the system actor for journals now. Nothing would use it until EOD exists, and it could end up different from the audit log's.
 
 Owner: compliance
-Decision: pending
+Decision: Option A (2027-01-01).
 
 C3. **ACCOUNTING sees every branch's journals.** Criterion 9 gives ACCOUNTING the whole tenant. `CLAUDE.md` says staff see only their own branch unless they hold an HQ role.
 - Option A (recommended): allow it, for journal inquiry only, and record the exception in `CLAUDE.md`. Accountants reconcile RAK and control accounts across branches, which one branch's lines cannot show.
 - Option B: keep the rule as written. An accountant who needs the whole tenant is also given the HQ role, which brings HQ's other powers, such as managing staff.
 
 Owner: compliance
-Decision: pending
+Decision: Option A (2027-01-01).
 
 C4. **One RAK account per tenant.** Criterion 2 lists a single RAK account, and ADR 0013 says RAK nets to zero across the tenant. With one account, a RAK line shows its own branch but not the branch on the other side; that has to be read from the rest of the journal. Journals are append-only, so lines posted this way keep this form.
 - Option A (recommended): one RAK account, with balances kept per branch. It matches the criterion and the ADR, and a branch's RAK position is its balance on that account.
@@ -170,4 +171,4 @@ C4. **One RAK account per tenant.** Criterion 2 lists a single RAK account, and 
 - Option C: separate asset and liability RAK accounts, if the tenant's PAPSI or OJK reporting needs them in the GL rather than only in the report.
 
 Owner: accounting
-Decision: pending
+Decision: Option A (2027-01-01).
