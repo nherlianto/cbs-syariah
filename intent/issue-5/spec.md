@@ -157,7 +157,7 @@ C2. **Who the audit log names when a request expires.** Criterion 9 wants expiry
 - Option B: add the system actor to the audit log now. This decides part of #21 early, before compliance has approved how a system actor is recorded.
 
 Owner: compliance
-Decision: pending
+Decision: Option A (2027-01-01).
 
 C3. **What counts as a business day.** The system has no holiday calendar and keeps no list of past business dates, only the current one.
 - Option A (recommended): count Monday to Friday and ignore public holidays. Around a holiday, a checker has fewer working days than five.
