@@ -103,7 +103,7 @@ No other existing test changes, and no existing assertion is weakened.
 
 ## Order of work
 
-Write each step's tests first and see them fail. Each step ends with `./gradlew build` passing, and is one commit.
+Write each step's tests first and see them fail. Each step is one commit and ends with the ledger, tenancy and module tests passing. `./gradlew build` runs once, after the last step. Steps 2 and 3 share a commit, and the direct SQL checks of step 2 are committed with step 4, because they live in the same test class.
 
 1. **Value types and `JournalLines`** (R4, R10, R12, R14), with their unit and property tests. No database.
 2. **The migration** (R1, R2, R9, R10, R18), with `TenancyTests`, `ApplicationStartupTests` and the database's own checks, written as direct SQL under the application role and the owner.
