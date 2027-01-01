@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import id.cbs.syariah.TestDatabase;
 import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
@@ -55,6 +56,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -240,6 +243,12 @@ class ApprovalIntegrationTests {
         return owner.fetch("select action from audit_record order by id").getValues(0, String.class);
     }
 
+    /** Who the one expiry is audited under, its request, and whether it is marked automatic. */
+    List<Object> expiryRecord() {
+        return owner.fetchSingle("select username, approval_request_id, (after->>'automatic')::boolean from audit_record"
+                + " where action = 'APPROVAL_REQUEST_EXPIRED'").intoList();
+    }
+
     void businessDate(LocalDate date) {
         owner.execute("update business_date set business_date = ? where tenant_id = 'ujia'", date);
     }
@@ -341,6 +350,7 @@ class ApprovalIntegrationTests {
         assertThat(statusOf(first)).isEqualTo("EXPIRED");
         assertThat(statusOf(second)).isEqualTo("PENDING");
         assertThat(audited()).containsExactly("APPROVAL_REQUEST_MADE", "APPROVAL_REQUEST_EXPIRED", "APPROVAL_REQUEST_MADE");
+        assertThat(expiryRecord()).containsExactly("ujia.hq2", first, true);
     }
 
     // R5: listing
@@ -369,9 +379,12 @@ class ApprovalIntegrationTests {
 
     @Test
     void anEntryShowsTheWholeRequest() throws Exception {
-        make();
+        long id = make();
+        var madeAt = row(id).get("made_at", OffsetDateTime.class).toInstant();
 
         list(CHECKER)
+                .andExpect(result -> assertThat(Instant.parse(
+                        JsonPath.<String>read(result.getResponse().getContentAsString(), "$.content[0].madeAt"))).isEqualTo(madeAt))
                 .andExpect(jsonPath("$.content[0].kind").value("UJI_UBAH"))
                 .andExpect(jsonPath("$.content[0].subjectType").value("UJI"))
                 .andExpect(jsonPath("$.content[0].subjectId").value("1"))
@@ -604,12 +617,37 @@ class ApprovalIntegrationTests {
         assertThat(branchName()).isEqualTo("Lama");
         assertThat(statusOf(id)).isEqualTo("PENDING");
         assertThat(audited()).containsExactly("APPROVAL_REQUEST_MADE", "APPROVAL_REQUEST_APPROVAL_FAILED");
+        assertThat(owner.fetchSingle("select approval_request_id, username, branch_code, after->>'error' from audit_record"
+                + " where action = 'APPROVAL_REQUEST_APPROVAL_FAILED'").intoList()).containsExactly(id, "ujia.hq2", "001", "UJI_MATI");
         list(CHECKER).andExpect(jsonPath("$.content[0].lastError").value("UJI_MATI"))
                 .andExpect(jsonPath("$.content[0].lastErrorAt").isNotEmpty());
 
         handler.afterApplying = () -> {};
         act(CHECKER, id, "approve").andExpect(status().isOk());
         assertThat(branchName()).isEqualTo("Baru");
+    }
+
+    @Test
+    void aRequestDecidedWhileTheFailureIsBeingRecordedKeepsItsDecision() throws Exception {
+        long id = make();
+        handler.afterApplying = () -> {
+            // Runs once the approval has rolled back and let go of the request, before the failure is recorded.
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int completion) {
+                    owner.execute("update approval_request set status = 'WITHDRAWN', decided_by = maker, decided_at = now()"
+                            + " where id = ?", id);
+                }
+            });
+            throw new ApprovalUnavailableException("UJI_MATI", new IllegalStateException());
+        };
+
+        act(CHECKER, id, "approve").andExpect(status().isBadGateway());
+
+        assertThat(statusOf(id)).isEqualTo("WITHDRAWN");
+        assertThat(row(id).get("last_error")).isNull();
+        assertThat(audited()).as("the attempt is still audited")
+                .containsExactly("APPROVAL_REQUEST_MADE", "APPROVAL_REQUEST_APPROVAL_FAILED");
     }
 
     // R13, R14, R15: expiry
@@ -635,6 +673,7 @@ class ApprovalIntegrationTests {
         assertThat(row(id).get("decided_by")).as("nobody decided it").isNull();
         assertThat(branchName()).isEqualTo("Lama");
         assertThat(audited()).containsExactly("APPROVAL_REQUEST_MADE", "APPROVAL_REQUEST_EXPIRED");
+        assertThat(expiryRecord()).containsExactly(action.equals("withdraw") ? "ujia.hq1" : "ujia.hq2", id, true);
     }
 
     @Test
@@ -659,6 +698,22 @@ class ApprovalIntegrationTests {
         list(CHECKER, "status", "PENDING").andExpect(jsonPath("$.content[*].id").value(contains((int) current)));
         list(CHECKER, "status", "EXPIRED").andExpect(jsonPath("$.content[*].id").value(contains((int) overdue)));
         assertThat(statusOf(overdue)).isEqualTo("EXPIRED");
+    }
+
+    @Test
+    void listingDoesNotWaitForARequestSomeoneElseIsDeciding() throws Exception {
+        long id = make();
+        businessDate(LAST_DAY.plusDays(1));
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            owner.transaction(held -> {
+                held.dsl().execute("select 1 from approval_request where id = ? for update", id);
+                executor.submit(() -> list(CHECKER).andExpect(status().isOk())).get(10, TimeUnit.SECONDS);
+            });
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(statusOf(id)).isEqualTo("PENDING");
     }
 
     @Test
@@ -712,9 +767,7 @@ class ApprovalIntegrationTests {
         businessDate(LAST_DAY.plusDays(1));
         list(CHECKER);
 
-        var expired = owner.fetchSingle("select username, approval_request_id, (after->>'automatic')::boolean as automatic"
-                + " from audit_record where action = 'APPROVAL_REQUEST_EXPIRED'");
-        assertThat(expired.intoList()).containsExactly("ujia.hq2", id, true);
+        assertThat(expiryRecord()).containsExactly("ujia.hq2", id, true);
         assertThat(audited()).containsExactly("APPROVAL_REQUEST_MADE", "APPROVAL_REQUEST_EXPIRED", "APPROVAL_REQUEST_LISTED");
     }
 
@@ -772,9 +825,19 @@ class ApprovalIntegrationTests {
 
     @Test
     void platformOperatorsAndAnonymousCallersAreRefused() throws Exception {
+        long id = make();
+        var operator = TOKENS.platformOperatorBearer("platform.op1");
+
         mvc.perform(get("/api/approvals")).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/approvals").header("Authorization", TOKENS.platformOperatorBearer("platform.op1")))
-                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/approvals").header("Authorization", operator)).andExpect(status().isForbidden());
+        for (var action : List.of("approve", "reject", "withdraw")) {
+            var path = "/api/approvals/" + id + "/" + action;
+            var reason = "{\"reason\": \"Data salah\"}";
+            mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(reason)).andExpect(status().isUnauthorized());
+            mvc.perform(post(path).header("Authorization", operator).contentType(MediaType.APPLICATION_JSON).content(reason))
+                    .andExpect(status().isForbidden());
+        }
+        assertThat(statusOf(id)).isEqualTo("PENDING");
     }
 
     // The contract of Approvals and of handlers

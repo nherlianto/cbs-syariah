@@ -100,7 +100,7 @@ class KeycloakUnreachableTests {
         assertThat(owner.fetchCount(DSL.table("staff_member"), DSL.field("tenant_id").eq("ujia"))).isZero();
         assertThat(owner.fetchSingle("select status, last_error, decided_by from approval_request where id = ?", id).intoList())
                 .containsExactly("PENDING", "KEYCLOAK_UNAVAILABLE", null);
-        assertThat(owner.fetch("select action, after::text from audit_record where id > ?", auditBefore).map(r -> r.intoList().toString()))
-                .containsExactly("[APPROVAL_REQUEST_APPROVAL_FAILED, {\"error\": \"KEYCLOAK_UNAVAILABLE\"}]");
+        assertThat(owner.fetch("select action, username, approval_request_id, after::text from audit_record where id > ?", auditBefore).map(r -> r.intoList().toString()))
+                .containsExactly("[APPROVAL_REQUEST_APPROVAL_FAILED, ujia.hq2, " + id + ", {\"error\": \"KEYCLOAK_UNAVAILABLE\"}]");
     }
 }

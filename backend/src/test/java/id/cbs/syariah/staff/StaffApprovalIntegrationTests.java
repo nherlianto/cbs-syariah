@@ -1,6 +1,7 @@
 package id.cbs.syariah.staff;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
@@ -15,6 +16,9 @@ import id.cbs.syariah.TestDatabase;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterEach;
@@ -95,7 +99,7 @@ class StaffApprovalIntegrationTests {
                 LocalDate.of(2020, 1, 2), LocalDate.of(2020, 1, 2));
         staffId = insertStaff("staf", "staf@contoh.test");
         accounts.accounts.put("ujia.staf", new InMemoryStaffAccounts.Account("ujia",
-                new StaffAccounts.StaffAccount("ujia.staf", "Staf Uji", "staf@contoh.test", "001", java.util.Set.of())));
+                new StaffAccounts.StaffAccount("ujia.staf", "Staf Uji", "staf@contoh.test", "001", Set.of())));
     }
 
     @AfterEach
@@ -203,11 +207,16 @@ class StaffApprovalIntegrationTests {
 
     @Test
     void anUpdateThatChangesNothingStillMakesARequest() throws Exception {
+        // Keycloak has drifted from the directory; the update writes the directory's values there again.
+        accounts.accounts.put("ujia.staf", new InMemoryStaffAccounts.Account("ujia",
+                new StaffAccounts.StaffAccount("ujia.staf", "Lain", "lain@contoh.test", "002", Set.of())));
         long id = id(putUpdate(MAKER, "Staf Uji", "staf@contoh.test", "001"));
 
         act(CHECKER, id, "approve").andExpect(status().isOk());
 
         assertThat(staffRow()).containsExactly("Staf Uji", "staf@contoh.test", "001");
+        assertThat(accounts.accounts.get("ujia.staf").account())
+                .isEqualTo(new StaffAccounts.StaffAccount("ujia.staf", "Staf Uji", "staf@contoh.test", "001", Set.of()));
     }
 
     // R3, R5: what the checker sees
@@ -333,6 +342,71 @@ class StaffApprovalIntegrationTests {
     }
 
     @Test
+    void aBranchThatIsGoneIs409() throws Exception {
+        long create = id(mvc.perform(post("/api/users").header("Authorization", MAKER).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"username": "baru", "fullName": "Staf Baru", "email": "baru@contoh.test", "branchCode": "002"}""")));
+        long update = askForUpdate();
+        owner.execute("delete from branch where tenant_id = 'ujia' and code = '002'");
+
+        for (long id : new long[] {create, update}) {
+            act(CHECKER, id, "approve").andExpect(status().isConflict());
+            assertThat(requestStatus(id)).isEqualTo("PENDING");
+        }
+        assertNothingChanged();
+    }
+
+    /** The other change commits after the directory's check, so only the database's unique key sees it. */
+    @Test
+    void anEmailTakenWhileApprovingIs409() throws Exception {
+        long id = id(postCreate(MAKER, "baru", "lain@contoh.test"));
+
+        approveDuring(id, "insert into staff_member (tenant_id, username, full_name, email, branch_code, status, created_at,"
+                + " updated_at) values ('ujia', 'ujia.kedua', 'Staf Uji', 'lain@contoh.test', '001', 'ACTIVE', now(), now())")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("already exists")));
+
+        assertThat(requestStatus(id)).isEqualTo("PENDING");
+        assertNothingChanged();
+    }
+
+    @Test
+    void anEntryThatChangesWhileApprovingIs409AndKeepsThatChange() throws Exception {
+        long id = askForUpdate();
+
+        approveDuring(id, "update staff_member set full_name = 'Lain' where username = 'ujia.staf'").andExpect(status().isConflict());
+
+        assertThat(requestStatus(id)).isEqualTo("PENDING");
+        assertThat(staffRow()).containsExactly("Lain", "staf@contoh.test", "001");
+    }
+
+    /** Approves while another transaction has made the change but not committed it, and commits once the approval waits for it. */
+    ResultActions approveDuring(long id, String change) throws Exception {
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            var approval = owner.transactionResult(other -> {
+                other.dsl().execute(change);
+                var waiting = executor.submit(() -> act(CHECKER, id, "approve"));
+                awaitLockWait();
+                return waiting;
+            });
+            return approval.get(20, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    void awaitLockWait() throws InterruptedException {
+        for (int i = 0; i < 200; i++) {
+            if ((Long) owner.fetchValue("select count(*) from pg_stat_activity where wait_event_type = 'Lock'") > 0) {
+                return;
+            }
+            Thread.sleep(25);
+        }
+        throw new AssertionError("the approval never waited for the other change");
+    }
+
+    @Test
     void aUserKeycloakDoesNotHaveInTheTenantIs409() throws Exception {
         long id = askForUpdate();
         accounts.accounts.clear();
@@ -380,6 +454,24 @@ class StaffApprovalIntegrationTests {
                 List.of("STAFF_MEMBER_UPDATED", "ujia.hq2", "002", update));
         assertThat(owner.fetch("select username from audit_record where action = 'APPROVAL_REQUEST_MADE'").getValues(0, String.class))
                 .containsOnly("ujia.hq1");
+    }
+
+    /** Only the change's own audit record fails, after the approval's was written. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void whenTheChangesAuditRecordCannotBeWrittenTheApprovalRollsBack(boolean create) throws Exception {
+        long id = create ? askForCreate() : askForUpdate();
+        owner.execute("alter table audit_record add constraint uji_no_staff check (subject_type <> 'STAFF_MEMBER')");
+        try {
+            assertThatThrownBy(() -> act(CHECKER, id, "approve")).rootCause().hasMessageContaining("uji_no_staff");
+        } finally {
+            owner.execute("alter table audit_record drop constraint uji_no_staff");
+        }
+
+        assertThat(requestStatus(id)).isEqualTo("PENDING");
+        assertThat(staffCount()).isOne();
+        assertNothingChanged();
+        assertThat(owner.fetchCount(DSL.table("audit_record"), DSL.field("action").eq("APPROVAL_REQUEST_APPROVED"))).isZero();
     }
 
     // R19: isolation

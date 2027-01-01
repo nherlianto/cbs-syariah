@@ -170,6 +170,25 @@ class ApprovalRequestTableTests {
         asApplication(insert("ujia", "1", "PENDING"));
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0, 61})
+    void theExpirySettingIsAtLeast1AndAtMost60Days(int refused) {
+        String insert = "insert into approval_setting (tenant_id, expiry_business_days) values (?, ?)";
+
+        assertThatThrownBy(() -> owner.execute(insert, "ujia", refused)).hasMessageContaining("expiry_business_days");
+        owner.execute(insert, "ujia", 1);
+        owner.execute(insert, "ujib", 60);
+    }
+
+    @Test
+    void theLastDecisionDateCannotBeBeforeTheRequest() {
+        String request = insert("ujia", "1", "PENDING");
+
+        assertThatThrownBy(() -> asApplication(request.replace("2020-01-09", "2020-01-01")))
+                .rootCause().hasMessageContaining("approval_request_dates_check");
+        asApplication(request.replace("2020-01-09", "2020-01-02"));
+    }
+
     @Test
     void theApplicationCannotChangeTheExpirySetting() {
         owner.execute("insert into approval_setting (tenant_id, expiry_business_days) values ('ujia', 5)");

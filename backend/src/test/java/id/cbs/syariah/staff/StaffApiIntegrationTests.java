@@ -591,6 +591,7 @@ class StaffApiIntegrationTests {
         putAs(operator, id, changes("Nama Baru", "uji01@contoh.test", "001")).andExpect(status().isForbidden());
 
         assertThat(staffCount()).isOne();
+        assertThat(requestCount()).as("only the create above").isOne();
         assertThat(staffActions()).extracting(AuditableAction::action)
                 .containsExactly("STAFF_MEMBER_CREATED");
     }

@@ -148,3 +148,11 @@ Then run spec-reviewer, security-reviewer and test-reviewer on the whole change.
 | R20 | The tests above |
 
 No golden, jqwik or EOD scenario test is needed: no money moves and nothing is calculated. Expiry across several business dates is tested by moving the date. The EOD sweep comes with #21.
+
+## Changes made while building
+
+- Steps 2 and 3 are one commit, because the list and the decisions share the repository and the tests' two kinds.
+- `ApplicationStartupTests` needed no edit: it reads its table list from `TenancyTests`.
+- A Keycloak user missing from the tenant gives 409 on approval, where the old `PUT` gave 404, so that assertion in `KeycloakWriteThroughTests` changed too.
+- A reject reason may not contain control characters, line breaks included, as for names in the directory.
+- `StaffMember` gains `with(changes)`, and `CLAUDE.md` gains a paragraph on using the module, beyond the module list.

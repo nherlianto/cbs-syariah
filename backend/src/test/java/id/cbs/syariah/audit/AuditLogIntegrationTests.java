@@ -731,7 +731,8 @@ class AuditLogIntegrationTests {
 
         assertThat(visibleToBByTenant).isZero();
         assertThat(visibleToB).as("only B's own two listings").isEqualTo(2);
-        assertThat(staffRecords(TENANT_A).getValues("action", String.class)).containsExactly("STAFF_MEMBER_CREATED");
+        assertThat(records(TENANT_A).getValues("action", String.class))
+                .containsExactlyInAnyOrder("APPROVAL_REQUEST_MADE", "APPROVAL_REQUEST_APPROVED", "STAFF_MEMBER_CREATED");
         assertThat(records(TENANT_B)).allSatisfy(r -> {
             assertThat(r.get("action", String.class)).isEqualTo("AUDIT_LOG_LISTED");
             assertThat(r.get("business_date", LocalDate.class)).isEqualTo(BUSINESS_DATE_B);
