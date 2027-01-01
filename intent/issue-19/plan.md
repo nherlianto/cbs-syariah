@@ -122,7 +122,7 @@ Then run spec-reviewer, security-reviewer and test-reviewer on the whole change.
 - **A transaction above `READ COMMITTED`** would not see a concurrent retry that had just committed. The unique key still prevents a second journal, but the caller gets a database error instead of the existing number.
 - **Gaps are prevented only by the ledger's code**, as the spec says under "Out of scope".
 - **The synthetic accounts could be mistaken for a reference chart.** The file's heading, its place in `db/dev` and the startup test guard against it.
-- **Postings are not refused while EOD runs** until #21. No product module posts yet.
+- **Postings are not refused while EOD runs** until #21. No product module posts yet. A posting reads the business date before it waits for the counter, so a check of `eod_running` alone would leave a gap: #21 must also take the tenant's counter lock before it moves the date, or have `post` read the date again once it holds the lock.
 
 ## Proof
 

@@ -6,6 +6,7 @@ import id.cbs.syariah.security.CurrentTenant;
 import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -56,6 +57,8 @@ class JournalInquiry {
         if (query.glAccount() != null && query.glAccount().length() > MAX_GL_ACCOUNT_LENGTH) {
             throw new InvalidJournalQueryException("glAccount", "must be at most " + MAX_GL_ACCOUNT_LENGTH + " characters");
         }
+        requireDatabaseDate(query.from(), "from");
+        requireDatabaseDate(query.to(), "to");
         requireNoControlCharacters(query.reference(), "reference");
         requireNoControlCharacters(query.glAccount(), "glAccount");
         if (page < 0) {
@@ -67,6 +70,13 @@ class JournalInquiry {
         var result = queries.findPage(query, visibleBranch(actor), page, size);
         audit("JOURNAL_LISTED", null, actor, query.asAuditValues(page, size));
         return result;
+    }
+
+    /** ISO dates may have years of more than four digits, which PostgreSQL may not hold. */
+    private static void requireDatabaseDate(LocalDate date, String name) {
+        if (date != null && (date.getYear() < 1 || date.getYear() > 9999)) {
+            throw new InvalidJournalQueryException(name, "must have a year between 1 and 9999");
+        }
     }
 
     /** PostgreSQL text cannot hold a NUL, so one in a filter would fail in the query instead of as a bad filter. */

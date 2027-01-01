@@ -33,8 +33,9 @@ public record Posting(
 
     private static void requireText(String value, String name) {
         Objects.requireNonNull(value, name);
-        if (value.isBlank() || value.length() > MAX_TEXT_LENGTH) {
-            throw new IllegalArgumentException(name + " must be 1 to " + MAX_TEXT_LENGTH + " characters and not blank");
+        if (value.isBlank() || value.length() > MAX_TEXT_LENGTH || value.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException(
+                    name + " must be 1 to " + MAX_TEXT_LENGTH + " characters, not blank, without control characters");
         }
     }
 }

@@ -58,6 +58,14 @@ class PostingTests {
         assertThatThrownBy(() -> posting("k", blank, AMOUNTS)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    /** The inquiry refuses them in a filter, so a journal stored with one could not be found by its reference. */
+    @ParameterizedTest
+    @ValueSource(strings = {"TAB\0", "TAB\n1", "TAB\t1"})
+    void keysAndReferencesHaveNoControlCharacters(String text) {
+        assertThatThrownBy(() -> posting(text, "r", AMOUNTS)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> posting("k", text, AMOUNTS)).isInstanceOf(IllegalArgumentException.class);
+    }
+
     @Test
     void keysAndReferencesAreAtMostOneHundredCharacters() {
         assertThatThrownBy(() -> posting("k".repeat(101), "r", AMOUNTS)).isInstanceOf(IllegalArgumentException.class);

@@ -290,6 +290,8 @@ class JournalApiIntegrationTests {
         for (var params : List.of(
                 List.of("from", "2020-01-03", "to", "2020-01-02"),
                 List.of("from", "kemarin"),
+                List.of("from", "+9999999-01-01"),
+                List.of("to", "-9999-01-01"),
                 List.of("reference", "r".repeat(101)),
                 List.of("glAccount", "1".repeat(21)),
                 // Postgres text cannot hold a NUL, so it must not reach the query.

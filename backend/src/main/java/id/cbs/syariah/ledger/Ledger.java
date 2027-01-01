@@ -26,6 +26,10 @@ public interface Ledger {
      * its number back. The caller's transaction must be READ COMMITTED (the default), so that a
      * concurrent retry that committed while this posting waited for the number is seen.
      *
+     * <p>Make the subledger change and this call in the same transaction scope. A rejection marks that scope
+     * rollback-only; with {@code NESTED} or {@code REQUIRES_NEW} around this call alone, a caller that catches
+     * the rejection could still commit its own change.
+     *
      * <p>The journal records who posted it, but the ledger writes no audit record: the calling module
      * audits the business action (the deposit, the withdrawal) it posts for, in the same transaction.
      *
