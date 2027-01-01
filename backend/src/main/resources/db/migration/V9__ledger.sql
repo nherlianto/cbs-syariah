@@ -174,6 +174,8 @@ create trigger journal_line_append_only
 -- Messages name only the journal number and branch code, never amounts.
 create function journal_line_check_balanced() returns trigger
     language plpgsql
+    -- Temporary tables are searched last, so none can stand in for the real ones.
+    set search_path = pg_catalog, public, pg_temp
 as $$
 declare
     bad record;
@@ -217,6 +219,8 @@ create trigger journal_line_balanced
 -- A journal must have its lines by the time its transaction commits.
 create function journal_check_has_lines() returns trigger
     language plpgsql
+    -- Temporary tables are searched last, so none can stand in for the real ones.
+    set search_path = pg_catalog, public, pg_temp
 as $$
 declare
     lines bigint;

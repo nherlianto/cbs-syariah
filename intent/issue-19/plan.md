@@ -32,7 +32,7 @@ All in the package `ledger`. Only the first table is public.
 | `TransactionType` | Record around a code, with constants for the two tabungan types |
 | `PostingRejectedException`, `UnbalancedJournalException` | Unchecked. Messages name codes and journal numbers, never amounts or references |
 
-The constructors refuse only malformed values, with `IllegalArgumentException`: a code that is not upper-case letters, digits and underscores (40 at most), a blank key or reference or one over 100 characters, a missing part, no amounts.
+The constructors refuse only malformed values, with `IllegalArgumentException`: a code that is not upper-case letters, digits and underscores (40 at most), a blank key or reference or one over 100 characters, no amounts. A missing part is a `NullPointerException`.
 
 The Javadoc of `post` tells the caller to post last, because the tenant's counter stays locked until the transaction ends; to roll back or skip its own change when `alreadyPosted` is true; to use `READ COMMITTED`; and to audit its own business action.
 

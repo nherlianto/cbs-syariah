@@ -205,6 +205,7 @@ class JournalApiIntegrationTests {
 
         list(HQ)
                 .andExpect(jsonPath("$.content[0].number").value(1))
+                .andExpect(jsonPath("$.content[0].idempotencyKey").doesNotExist())
                 .andExpect(jsonPath("$.content[0].businessDate").value("2020-01-02"))
                 .andExpect(jsonPath("$.content[0].postedAt").isString())
                 .andExpect(jsonPath("$.content[0].transactionType").value("TABUNGAN_CASH_DEPOSIT"))
@@ -291,6 +292,9 @@ class JournalApiIntegrationTests {
                 List.of("from", "kemarin"),
                 List.of("reference", "r".repeat(101)),
                 List.of("glAccount", "1".repeat(21)),
+                // Postgres text cannot hold a NUL, so it must not reach the query.
+                List.of("reference", "TAB\0"),
+                List.of("glAccount", "101\0"),
                 List.of("size", "0"),
                 List.of("size", "101"),
                 List.of("page", "-1"),
@@ -322,6 +326,7 @@ class JournalApiIntegrationTests {
         mvc.perform(get("/api/journals/{number}", 2).header("Authorization", HQ))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.number").value(2))
+                .andExpect(jsonPath("$.idempotencyKey").doesNotExist())
                 .andExpect(jsonPath("$.reference").value("TAB/002"))
                 .andExpect(jsonPath("$.lines[*].branchCode").value(contains("002", "001", "001", "002")))
                 .andExpect(jsonPath("$.lines[*].amount").value(contains("200.00", "200.00", "200.00", "200.00")));
@@ -338,6 +343,21 @@ class JournalApiIntegrationTests {
         mvc.perform(get("/api/journals/{number}", 3).header("Authorization", TELLER_001))
                 .andExpect(status().isNotFound())
                 .andExpect(header().string("Content-Type", containsString("application/problem+json")));
+    }
+
+    /** Otherwise the answer would tell branch staff which journals other branches have. */
+    @Test
+    void aJournalOfAnotherBranchGivesTheSameAnswerAsOneThatDoesNotExist() throws Exception {
+        postThreeJournals();
+        var answers = new ArrayList<String>();
+        for (int number : List.of(3, 99)) { // 3 lies in branch 002 only; 99 does not exist
+            var response = mvc.perform(get("/api/journals/{number}", number).header("Authorization", TELLER_001))
+                    .andReturn().getResponse();
+            answers.add(response.getStatus() + " " + response.getContentType() + " "
+                    + response.getContentAsString().replaceAll("\\b" + number + "\\b", "N"));
+        }
+
+        assertThat(answers.get(0)).startsWith("404 ").contains("N").isEqualTo(answers.get(1));
     }
 
     @Test

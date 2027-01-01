@@ -56,6 +56,8 @@ class JournalInquiry {
         if (query.glAccount() != null && query.glAccount().length() > MAX_GL_ACCOUNT_LENGTH) {
             throw new InvalidJournalQueryException("glAccount", "must be at most " + MAX_GL_ACCOUNT_LENGTH + " characters");
         }
+        requireNoControlCharacters(query.reference(), "reference");
+        requireNoControlCharacters(query.glAccount(), "glAccount");
         if (page < 0) {
             throw new InvalidJournalQueryException("page", "must be greater than or equal to 0");
         }
@@ -65,6 +67,13 @@ class JournalInquiry {
         var result = queries.findPage(query, visibleBranch(actor), page, size);
         audit("JOURNAL_LISTED", null, actor, query.asAuditValues(page, size));
         return result;
+    }
+
+    /** PostgreSQL text cannot hold a NUL, so one in a filter would fail in the query instead of as a bad filter. */
+    private static void requireNoControlCharacters(String value, String name) {
+        if (value != null && value.chars().anyMatch(Character::isISOControl)) {
+            throw new InvalidJournalQueryException(name, "must not contain control characters");
+        }
     }
 
     /**

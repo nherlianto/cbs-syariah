@@ -182,6 +182,25 @@ class LedgerPostingIntegrationTests {
         assertThat(lines(TENANT_A, onTheThird).getValues("gl_account_code", String.class)).containsExactly(KAS_TELLER, "UJI.BARU");
     }
 
+    /** A later version may be dated earlier; what counts is the effective date, not the version number. */
+    @Test
+    void theLatestEffectiveDateWinsOverTheHighestVersion() {
+        for (var version : List.of(List.of("2", "2020-01-02", "UJI.V2"), List.of("3", "2019-12-01", "UJI.V3"))) {
+            owner.execute("insert into gl_account (tenant_id, code, name) values (?, ?, 'Uji')", TENANT_A, version.get(2));
+            owner.execute("insert into journal_template (tenant_id, transaction_type, product, version, effective_from)"
+                    + " values (?, 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', ?::int, ?::date)", TENANT_A, version.get(0), version.get(1));
+            owner.execute("insert into journal_template_line (tenant_id, transaction_type, product, version, role, side, gl_account_code)"
+                    + " values (?, 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', ?::int, 'CASH', 'DEBIT', ?),"
+                    + " (?, 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', ?::int, 'CUSTOMER_ACCOUNT', 'CREDIT', ?)",
+                    TENANT_A, version.get(0), KAS_TELLER, TENANT_A, version.get(0), version.get(2));
+        }
+
+        long number = post(TELLER_A, wadiahDeposit("k1", "002", "002", "100"));
+
+        assertThat(journals(TENANT_A).getValues("template_version", Integer.class)).containsExactly(2);
+        assertThat(lines(TENANT_A, number).getValues("gl_account_code", String.class)).containsExactly(KAS_TELLER, "UJI.V2");
+    }
+
     @Test
     void aTransactionTypeOrProductWithoutATemplateIsRejected() {
         assertThatThrownBy(() -> post(TELLER_A, new Posting(new TransactionType("DEPOSITO_PLACEMENT"), "TABUNGAN_WADIAH", "k1",
@@ -346,6 +365,33 @@ class LedgerPostingIntegrationTests {
         assertThat(counter(TENANT_A)).isEqualTo(1);
     }
 
+    /** The second call finds no journal with the key, waits for the counter, and must look again once it has it. */
+    @Test
+    void aDifferentPostingWithAKeyAnotherTransactionIsPostingIsRejected() throws Exception {
+        var second = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<Long>>();
+
+        runAs(TELLER_A, () -> tx.executeWithoutResult(s -> {
+            ledger.post(wadiahDeposit("setoran-1", "002", "002", "100"));
+            second.set(java.util.concurrent.CompletableFuture.supplyAsync(
+                    () -> post(TELLER_A, wadiahDeposit("setoran-1", "002", "002", "999"))));
+            awaitAWaitingBackend();
+        }));
+
+        assertThatThrownBy(() -> second.get().get(30, java.util.concurrent.TimeUnit.SECONDS))
+                .cause().isInstanceOf(PostingRejectedException.class).hasMessageContaining("idempotency key");
+        assertThat(journals(TENANT_A)).hasSize(1);
+        assertThat(lines(TENANT_A, 1).getValues("amount", BigDecimal.class)).containsOnly(new BigDecimal("100.00"));
+    }
+
+    /** Returns once another connection waits for a lock. */
+    void awaitAWaitingBackend() {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
+        while (owner.fetchSingle("select count(*) from pg_locks where not granted").get(0, Long.class) == 0) {
+            assertThat(System.nanoTime()).as("the second posting never waited").isLessThan(deadline);
+            java.util.concurrent.locks.LockSupport.parkNanos(20_000_000);
+        }
+    }
+
     @Test
     void reusingAKeyWithDifferentAmountsOrBranchesIsRejected() {
         post(TELLER_A, wadiahDeposit("setoran-1", "002", "002", "100"));
@@ -503,11 +549,23 @@ class LedgerPostingIntegrationTests {
         for (var table : List.of("gl_account", "journal_template", "journal_template_line")) {
             var privileges = owner.fetchSingle("""
                     select has_table_privilege(?, ?, 'SELECT'), has_table_privilege(?, ?, 'INSERT'),
-                           has_table_privilege(?, ?, 'UPDATE'), has_table_privilege(?, ?, 'DELETE')""",
+                           has_table_privilege(?, ?, 'UPDATE'), has_table_privilege(?, ?, 'DELETE'),
+                           has_table_privilege(?, ?, 'TRUNCATE'), has_any_column_privilege(?, ?, 'INSERT, UPDATE')""",
                     TestDatabase.APP_ROLE, table, TestDatabase.APP_ROLE, table, TestDatabase.APP_ROLE, table,
-                    TestDatabase.APP_ROLE, table);
-            assertThat(privileges.intoList()).as(table).containsExactly(true, false, false, false);
+                    TestDatabase.APP_ROLE, table, TestDatabase.APP_ROLE, table, TestDatabase.APP_ROLE, table);
+            assertThat(privileges.intoList()).as(table).containsExactly(true, false, false, false, false, false);
         }
+    }
+
+    /** Without its counter row, a tenant's numbers would start again at 1. */
+    @Test
+    void theApplicationRoleCannotDeleteTheJournalCounter() {
+        var privileges = owner.fetchSingle("""
+                select has_table_privilege(?, 'journal_counter', 'SELECT'), has_table_privilege(?, 'journal_counter', 'INSERT'),
+                       has_table_privilege(?, 'journal_counter', 'UPDATE'), has_table_privilege(?, 'journal_counter', 'DELETE'),
+                       has_table_privilege(?, 'journal_counter', 'TRUNCATE')""",
+                TestDatabase.APP_ROLE, TestDatabase.APP_ROLE, TestDatabase.APP_ROLE, TestDatabase.APP_ROLE, TestDatabase.APP_ROLE);
+        assertThat(privileges.intoList()).containsExactly(true, true, true, false, false);
     }
 
     // AC6: a journal must balance, in code and in the database
@@ -546,6 +604,22 @@ class LedgerPostingIntegrationTests {
                         "(:n, 1, 'CASH', '101.02', '002', 'DEBIT', 100), (:n, 2, 'CUSTOMER_ACCOUNT', '210.01', '002', 'CREDIT', 99.99)"))
                 .isInstanceOf(DataAccessException.class)
                 .rootCause().hasMessageContaining("does not balance");
+
+        assertThat(journals(TENANT_A)).isEmpty();
+    }
+
+    /** Postgres looks for a table among temporary ones first, unless the function fixes its search path. */
+    @Test
+    void temporaryTablesCannotHideAnUnbalancedJournalFromTheDatabasesCheck() {
+        assertThatThrownBy(() -> runAs(TELLER_A, () -> tx.executeWithoutResult(s -> {
+            dsl.execute("create temporary table journal (like public.journal) on commit drop");
+            dsl.execute("create temporary table journal_line (like public.journal_line) on commit drop");
+            dsl.execute("insert into public.journal (number, business_date, posted_at, transaction_type, product, template_version,"
+                    + " idempotency_key, reference, posted_by, line_count) values (1, date '2020-01-02', now(),"
+                    + " 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', 1, 'bayangan', 'langsung', 'ujla.teller', 2)");
+            dsl.execute("insert into public.journal_line (journal_number, line_number, role, gl_account_code, branch_code, side, amount)"
+                    + " values (1, 1, 'CASH', '101.02', '002', 'DEBIT', 100), (1, 2, 'CUSTOMER_ACCOUNT', '210.01', '002', 'CREDIT', 1)");
+        }))).isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("does not balance");
 
         assertThat(journals(TENANT_A)).isEmpty();
     }
@@ -625,12 +699,12 @@ class LedgerPostingIntegrationTests {
 
         assertThat(lines(TENANT_A, number)).extracting(
                         r -> r.get("role"), r -> r.get("gl_account_code"), r -> r.get("branch_code"), r -> r.get("side"),
-                        r -> r.get("amount", BigDecimal.class))
+                        r -> r.get("amount", BigDecimal.class), r -> r.get("added_by_ledger"))
                 .containsExactly(
-                        tuple("CASH", KAS_TELLER, "002", "DEBIT", new BigDecimal("250000.00")),
-                        tuple("CUSTOMER_ACCOUNT", TABUNGAN_WADIAH, "001", "CREDIT", new BigDecimal("250000.00")),
-                        tuple("RAK", RAK, "001", "DEBIT", new BigDecimal("250000.00")),
-                        tuple("RAK", RAK, "002", "CREDIT", new BigDecimal("250000.00")));
+                        tuple("CASH", KAS_TELLER, "002", "DEBIT", new BigDecimal("250000.00"), false),
+                        tuple("CUSTOMER_ACCOUNT", TABUNGAN_WADIAH, "001", "CREDIT", new BigDecimal("250000.00"), false),
+                        tuple("RAK", RAK, "001", "DEBIT", new BigDecimal("250000.00"), true),
+                        tuple("RAK", RAK, "002", "CREDIT", new BigDecimal("250000.00"), true));
     }
 
     @Test
