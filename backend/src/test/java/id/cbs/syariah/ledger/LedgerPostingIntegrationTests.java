@@ -625,6 +625,19 @@ class LedgerPostingIntegrationTests {
     }
 
     @Test
+    void temporaryTablesCannotHideAJournalWithoutLinesFromTheCheckAtCommit() {
+        assertThatThrownBy(() -> runAs(TELLER_A, () -> tx.executeWithoutResult(s -> {
+            dsl.execute("create temporary table journal_line on commit drop as"
+                    + " select ?::varchar as tenant_id, 1::bigint as journal_number from generate_series(1, 2)", TENANT_A);
+            dsl.execute("insert into public.journal (number, business_date, posted_at, transaction_type, product, template_version,"
+                    + " idempotency_key, reference, posted_by, line_count) values (1, date '2020-01-02', now(),"
+                    + " 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', 1, 'bayangan', 'langsung', 'ujla.teller', 2)");
+        }))).isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("exactly its 2 lines, not 0");
+
+        assertThat(journals(TENANT_A)).isEmpty();
+    }
+
+    @Test
     void theDatabaseRejectsAJournalThatDoesNotBalanceWithinEachBranch() {
         assertThatThrownBy(() -> insertJournalAsApp(TELLER_A, 1, 2,
                         "(:n, 1, 'CASH', '101.02', '002', 'DEBIT', 100), (:n, 2, 'CUSTOMER_ACCOUNT', '210.01', '001', 'CREDIT', 100)"))

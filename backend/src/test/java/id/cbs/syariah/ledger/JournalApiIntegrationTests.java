@@ -317,6 +317,9 @@ class JournalApiIntegrationTests {
         list(HQ, "reference", "r".repeat(100), "glAccount", "1".repeat(20), "size", "100", "page", "0")
                 .andExpect(status().isOk());
         list(HQ, "size", "1").andExpect(status().isOk());
+        list(HQ, "from", "0001-01-01", "to", "9999-12-31").andExpect(status().isOk());
+        list(HQ, "from", "0000-12-31").andExpect(jsonPath("$.errors.from").exists());
+        list(HQ, "to", "+10000-01-01").andExpect(jsonPath("$.errors.to").exists());
     }
 
     // One journal
