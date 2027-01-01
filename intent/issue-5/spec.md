@@ -150,14 +150,14 @@ C1. **A request about oneself.** Criterion 4 stops a Staff Member from *checking
 - Option B: refuse it. In a tenant with two HQ staff, neither one's details could then be changed until a third is added.
 
 Owner: security
-Decision: pending
+Decision: Option A (2027-01-01).
 
 C2. **Who the audit log names when a request expires.** Criterion 9 wants expiry audited, and every audit record names a person. Nobody decides an expiry: it is noticed when someone lists or acts on requests.
 - Option A (recommended): name the staff member whose action brought it to light, and mark the record as an automatic expiry. #21 adds a system actor, already planned for journals, and its sweep uses that.
 - Option B: add the system actor to the audit log now. This decides part of #21 early, before compliance has approved how a system actor is recorded.
 
 Owner: compliance
-Decision: pending
+Decision: Option A (2027-01-01).
 
 C3. **What counts as a business day.** The system has no holiday calendar and keeps no list of past business dates, only the current one.
 - Option A (recommended): count Monday to Friday and ignore public holidays. Around a holiday, a checker has fewer working days than five.
