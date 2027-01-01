@@ -91,7 +91,7 @@ Every change that moves money preserves all of these:
 
 - Customer data and production systems stay in Indonesia (ADR 0007). That includes any third-party logging, monitoring, or AI service.
 - Every action, including viewing customer data, is written to the audit log with tenant, user, branch, business date, and timestamp.
-- Staff see only their own tenant's data, and within it only their own branch unless they hold an HQ role. The platform operator role never sees customer data.
+- Staff see only their own tenant's data, and within it only their own branch unless they hold an HQ role. One exception: ACCOUNTING sees every branch's journals, in journal inquiry only. The platform operator role never sees customer data.
 - Sensitive actions (account opening, financing disbursement, reversals, parameter changes, over-limit cash) require maker-checker approval.
 
 ## Testing financial logic

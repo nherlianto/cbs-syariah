@@ -32,7 +32,7 @@ All in the package `ledger`. Only the first table is public.
 | `TransactionType` | Record around a code, with constants for the two tabungan types |
 | `PostingRejectedException`, `UnbalancedJournalException` | Unchecked. Messages name codes and journal numbers, never amounts or references |
 
-The constructors refuse only malformed values, with `IllegalArgumentException`: a code that is not upper-case letters, digits and underscores (40 at most), a blank key or reference or one over 100 characters, a missing part, no amounts.
+The constructors refuse only malformed values, with `IllegalArgumentException`: a code that is not upper-case letters, digits and underscores (40 at most), a blank key or reference or one over 100 characters, no amounts. A missing part is a `NullPointerException`.
 
 The Javadoc of `post` tells the caller to post last, because the tenant's counter stays locked until the transaction ends; to roll back or skip its own change when `alreadyPosted` is true; to use `READ COMMITTED`; and to audit its own business action.
 
@@ -103,7 +103,7 @@ No other existing test changes, and no existing assertion is weakened.
 
 ## Order of work
 
-Write each step's tests first and see them fail. Each step ends with `./gradlew build` passing, and is one commit.
+Write each step's tests first and see them fail. Each step is one commit and ends with the ledger, tenancy and module tests passing. `./gradlew build` runs once, after the last step. Steps 2 and 3 share a commit, and the direct SQL checks of step 2 are committed with step 4, because they live in the same test class.
 
 1. **Value types and `JournalLines`** (R4, R10, R12, R14), with their unit and property tests. No database.
 2. **The migration** (R1, R2, R9, R10, R18), with `TenancyTests`, `ApplicationStartupTests` and the database's own checks, written as direct SQL under the application role and the owner.
@@ -122,7 +122,7 @@ Then run spec-reviewer, security-reviewer and test-reviewer on the whole change.
 - **A transaction above `READ COMMITTED`** would not see a concurrent retry that had just committed. The unique key still prevents a second journal, but the caller gets a database error instead of the existing number.
 - **Gaps are prevented only by the ledger's code**, as the spec says under "Out of scope".
 - **The synthetic accounts could be mistaken for a reference chart.** The file's heading, its place in `db/dev` and the startup test guard against it.
-- **Postings are not refused while EOD runs** until #21. No product module posts yet.
+- **Postings are not refused while EOD runs** until #21. No product module posts yet. A posting reads the business date before it waits for the counter, so a check of `eod_running` alone would leave a gap: #21 must also take the tenant's counter lock before it moves the date, or have `post` read the date again once it holds the lock.
 
 ## Proof
 
