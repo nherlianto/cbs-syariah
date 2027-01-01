@@ -41,7 +41,8 @@ Java 21, Spring Boot 4.1, Gradle (Kotlin DSL), Spring Modulith, PostgreSQL, Flyw
 ```
 backend/   one Spring Boot app; one package per module: ledger, customer, deposit,
            financing, profitsharing, teller, fee, shariagovernance, eod,
-           reporting, migration, audit, security, branch, staff
+           reporting, migration, audit, security, branch, staff,
+           approval
 frontend/  React + TS back office (teller and back-office staff only)
 infra/     docker-compose (Postgres, Keycloak), images, deployment
 docs/      adr/ (decisions), sdlc.md (how work flows)
@@ -54,6 +55,8 @@ Modules call each other only through a module's public API or application events
 Staff log in to Keycloak from the back office (authorization code + PKCE); the backend is a resource server that requires the `cbs-api` audience and, outside `/api/platform/**`, a `tenant` and a `branch` claim. The `security` module maps the token to a `StaffUser` (username, tenant, branch, `StaffRole`s), read via `CurrentStaff`; use it for branch scoping and the audit log, not the raw JWT. A `PLATFORM_OPERATOR` token carries no tenant or branch, becomes a `PlatformOperator`, and is accepted only on `/api/platform/**`.
 
 The `security` module's transaction manager runs `SET LOCAL app.tenant_id` at the start of every transaction, from the `StaffUser`'s tenant or the enclosing `TenantScope`, so all data access must run inside a transaction (`@Transactional`); a statement outside one, or a transaction with neither, sees no tenant rows. Work with no login (EOD steps, scheduled jobs, event listeners on another thread) enters `TenantScope.callInTenant(tenantId, ...)` before its transaction starts; an event for another thread carries the tenant id its publisher got from `CurrentTenant.require()`. New tenant tables take `tenant_id ... default current_tenant_id()`, put it first in every primary and unique key, and enable and force row-level security with the `tenant_isolation` policy (see `V4__tenancy.sql`). The backend connects as `cbs_app`, or as a login granted membership in it (`grant cbs_app to <login>`), which owns no tables; Flyway migrates as the owner (`spring.flyway.user`). `DatabaseRoleCheck` refuses to start on any other login. Integration tests register `TestDatabase.SHARED`, which sets up the same two roles, and use `TestStaff` to act as a tenant's staff member. Realm changes in `infra/keycloak/cbs-realm.json` apply only on a fresh import: `docker compose -f infra/docker-compose.yml up -d --force-recreate keycloak`.
+
+A sensitive action goes through the `approval` module (ADR 0011): the owning module checks it, calls `Approvals.request(...)` in its transaction, and registers an `ApprovalHandler` for the kind, which applies the change when a checker approves. `staff` is the example to follow.
 
 Spring Batch is added together with the `eod` module, as `spring-boot-starter-batch-jdbc`, with its schema managed by Flyway rather than auto-initialised.
 
