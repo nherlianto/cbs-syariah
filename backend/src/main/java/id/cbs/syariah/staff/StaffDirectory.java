@@ -3,6 +3,7 @@ package id.cbs.syariah.staff;
 import id.cbs.syariah.audit.AuditableAction;
 import id.cbs.syariah.branch.Branches;
 import id.cbs.syariah.eod.BusinessDates;
+import id.cbs.syariah.security.CurrentTenant;
 import id.cbs.syariah.security.PlatformOperator;
 import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
@@ -27,6 +28,10 @@ import org.springframework.transaction.annotation.Transactional;
  * The tenant is never passed in: each transaction is scoped to it, and row-level security keeps
  * every other tenant's entries out of sight. Every call is published as an {@link AuditableAction}
  * on behalf of the acting staff member.
+ *
+ * <p>Every operation first checks that the transaction has a tenant, and that it is the actor's (for
+ * onboarding, the tenant being onboarded), and otherwise throws {@link IllegalStateException}. That
+ * is a programming mistake, not a client error, so {@link StaffErrorHandler} does not map it.
  *
  * <p>Creating or updating an entry writes through to the Staff Member's Keycloak user
  * ({@link StaffAccounts}, ADR 0012) as the last step of the transaction, so if Keycloak fails the
@@ -66,6 +71,7 @@ class StaffDirectory {
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final StaffAccounts accounts;
+    private final CurrentTenant currentTenant;
 
     StaffDirectory(
             StaffMemberRepository repository,
@@ -73,13 +79,15 @@ class StaffDirectory {
             BusinessDates businessDates,
             ApplicationEventPublisher events,
             Clock clock,
-            StaffAccounts accounts) {
+            StaffAccounts accounts,
+            CurrentTenant currentTenant) {
         this.repository = repository;
         this.branches = branches;
         this.businessDates = businessDates;
         this.events = events;
         this.clock = clock;
         this.accounts = accounts;
+        this.currentTenant = currentTenant;
     }
 
     /**
@@ -88,7 +96,7 @@ class StaffDirectory {
      */
     @Transactional
     long create(NewStaffMember member, StaffUser actor) {
-        var who = Actor.of(actor);
+        var who = actingInTheirTenant(actor);
         var created = insert(withTenantPrefix(member, who.tenantId()), who, businessDates.today());
         accounts.create(who.tenantId(), List.of(StaffAccount.of(created, Set.of())));
         return created.id();
@@ -106,6 +114,7 @@ class StaffDirectory {
      */
     @Transactional
     List<StaffMember> createFirstHqStaff(String tenantId, List<NewStaffMember> members, PlatformOperator operator) {
+        requireTenant(tenantId);
         Objects.requireNonNull(operator, "operator");
         LocalDate businessDate = businessDates.find().orElseThrow(UnknownTenantException::new);
         if (members.size() != FIRST_HQ_STAFF) {
@@ -150,13 +159,15 @@ class StaffDirectory {
 
     @Transactional
     StaffMember find(long id, StaffUser actor) {
+        var who = actingInTheirTenant(actor);
         var member = repository.findById(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
-        audit("STAFF_MEMBER_VIEWED", String.valueOf(id), Actor.of(actor), businessDates.today(), null, null);
+        audit("STAFF_MEMBER_VIEWED", String.valueOf(id), who, businessDates.today(), null, null);
         return member;
     }
 
     @Transactional
     StaffPage list(Optional<StaffStatus> status, int page, int size, StaffUser actor) {
+        var who = actingInTheirTenant(actor);
         if (page < 0) {
             throw new InvalidStaffMemberException("page", "must be greater than or equal to 0");
         }
@@ -164,7 +175,7 @@ class StaffDirectory {
             throw new InvalidStaffMemberException("size", "must be between 1 and " + MAX_PAGE_SIZE);
         }
         var result = repository.findPage(status, page, size);
-        audit("STAFF_MEMBER_LISTED", null, Actor.of(actor), businessDates.today(), null, null);
+        audit("STAFF_MEMBER_LISTED", null, who, businessDates.today(), null, null);
         return result;
     }
 
@@ -174,7 +185,7 @@ class StaffDirectory {
      */
     @Transactional
     StaffMember update(long id, StaffMemberChanges changes, StaffUser actor) {
-        var who = Actor.of(actor);
+        var who = actingInTheirTenant(actor);
         var current = repository.findById(id).orElseThrow(() -> new StaffMemberNotFoundException(id));
         if (changes.username() != null
                 && !prefixed(changes.username(), who.tenantId()).equals(current.username())) {
@@ -197,6 +208,25 @@ class StaffDirectory {
             throw new StaffMemberNotFoundException(id);
         }
         return updated;
+    }
+
+    /** The acting staff member; fails unless the transaction belongs to their tenant. */
+    private Actor actingInTheirTenant(StaffUser actor) {
+        var transactionTenant = currentTenant.require();
+        var who = Actor.of(actor);
+        requireSameTenant(who.tenantId(), transactionTenant);
+        return who;
+    }
+
+    private void requireTenant(String tenantId) {
+        requireSameTenant(tenantId, currentTenant.require());
+    }
+
+    private static void requireSameTenant(String expected, String transactionTenant) {
+        if (!transactionTenant.equals(expected)) {
+            throw new IllegalStateException("Acting for tenant " + expected
+                    + " in a transaction of tenant " + transactionTenant);
+        }
     }
 
     /** The username with the tenant's prefix, which it keeps if it already has it. */

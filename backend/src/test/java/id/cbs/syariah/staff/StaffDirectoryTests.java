@@ -2,8 +2,13 @@ package id.cbs.syariah.staff;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import id.cbs.syariah.audit.AuditableAction;
+import id.cbs.syariah.branch.Branches;
+import id.cbs.syariah.eod.BusinessDates;
+import id.cbs.syariah.security.CurrentTenant;
 import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
 import java.time.Clock;
@@ -17,8 +22,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 
 /** Staff directory rules (issue #2), with in-memory collaborators. Test data is synthetic. */
@@ -48,7 +55,8 @@ class StaffDirectoryTests {
                 () -> businessDate,
                 events::add,
                 Clock.fixed(NOW, ZoneId.of("Asia/Jakarta")),
-                accounts);
+                accounts,
+                () -> "ujia");
     }
 
     static NewStaffMember newMember(String username, String email) {
@@ -440,6 +448,56 @@ class StaffDirectoryTests {
         directory.list(Optional.empty(), 0, 10, HQ_ADMIN);
 
         assertThat(events).extracting("action").containsExactly("STAFF_MEMBER_VIEWED", "STAFF_MEMBER_LISTED");
+    }
+
+    // Issue #16: the transaction's tenant is checked before anything else
+
+    final StaffMemberRepository untouchedRepository = mock(StaffMemberRepository.class);
+    final Branches untouchedBranches = mock(Branches.class);
+    final BusinessDates untouchedBusinessDates = mock(BusinessDates.class);
+    final ApplicationEventPublisher untouchedEvents = mock(ApplicationEventPublisher.class);
+    final StaffAccounts untouchedAccounts = mock(StaffAccounts.class);
+
+    StaffDirectory directoryWithUntouchedCollaborators(CurrentTenant currentTenant) {
+        return new StaffDirectory(untouchedRepository, untouchedBranches, untouchedBusinessDates, untouchedEvents,
+                Clock.fixed(NOW, ZoneId.of("Asia/Jakarta")), untouchedAccounts, currentTenant);
+    }
+
+    /** Every staff operation, each with input that is rejected with another exception when the tenant is right. */
+    static Map<String, Consumer<StaffDirectory>> rejectedOperationsOf(StaffUser actor) {
+        return Map.of(
+                "create", d -> d.create(newMember("ujia.", "uji01@contoh.test"), actor),
+                "find", d -> d.find(42, actor),
+                "list", d -> d.list(Optional.empty(), -1, 0, actor),
+                "update", d -> d.update(42, new StaffMemberChanges("staf.lain", "Staf Uji", "uji01@contoh.test", "999"), actor));
+    }
+
+    void assertFailsBeforeAnythingElse(String name, CurrentTenant currentTenant, Consumer<StaffDirectory> operation) {
+        assertThatThrownBy(() -> operation.accept(directoryWithUntouchedCollaborators(currentTenant)))
+                .as(name).isExactlyInstanceOf(IllegalStateException.class);
+        verifyNoInteractions(untouchedRepository, untouchedBranches, untouchedBusinessDates, untouchedEvents,
+                untouchedAccounts);
+    }
+
+    @Test
+    void withoutATenantEveryOperationFailsBeforeAnythingElse() {
+        CurrentTenant none = () -> {
+            throw new IllegalStateException("The transaction has no tenant");
+        };
+
+        rejectedOperationsOf(HQ_ADMIN).forEach((name, operation) -> assertFailsBeforeAnythingElse(name, none, operation));
+        rejectedOperationsOf(null).forEach((name, operation) -> assertFailsBeforeAnythingElse(name, none, operation));
+        assertFailsBeforeAnythingElse("createFirstHqStaff", none, d -> d.createFirstHqStaff("ujia", List.of(), null));
+    }
+
+    @Test
+    void anActorOfAnotherTenantIsRefusedBeforeAnythingElse() {
+        CurrentTenant tenantB = () -> "ujib";
+
+        rejectedOperationsOf(HQ_ADMIN).forEach((name, operation) -> assertFailsBeforeAnythingElse(name, tenantB, operation));
+        assertFailsBeforeAnythingElse("createFirstHqStaff", tenantB, d -> d.createFirstHqStaff("ujia", List.of(), null));
+        assertFailsBeforeAnythingElse("createFirstHqStaff for no tenant", tenantB,
+                d -> d.createFirstHqStaff(null, List.of(), OPERATOR));
     }
 
     /**

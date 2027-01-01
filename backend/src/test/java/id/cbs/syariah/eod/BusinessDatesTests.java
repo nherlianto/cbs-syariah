@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import id.cbs.syariah.TestDatabase;
 import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
+import id.cbs.syariah.security.TenantScope;
 import java.time.LocalDate;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterEach;
@@ -37,6 +38,9 @@ class BusinessDatesTests {
 
     @Autowired
     BusinessDates businessDates;
+
+    @Autowired
+    TenantScope tenantScope;
 
     @Autowired
     DSLContext dsl;
@@ -107,6 +111,34 @@ class BusinessDatesTests {
 
         assertThat(owner.fetchCount(org.jooq.impl.DSL.table("business_date"), org.jooq.impl.DSL.field("tenant_id").eq("ujia")))
                 .isZero();
+    }
+
+    // Issue #16: "no tenant" and "no business date yet" are told apart
+
+    @Test
+    void withoutATenantFindFails() {
+        writeAs(STAFF_A, "insert into business_date (business_date) values (?)", DATE_A);
+
+        assertThatThrownBy(businessDates::find).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> callAsPlatformOperator("platform.op1", businessDates::find))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void findIsEmptyForATenantWithNoBusinessDate() {
+        writeAs(STAFF_A, "insert into business_date (business_date) values (?)", DATE_A);
+
+        assertThat(callAs(STAFF_A, businessDates::find)).contains(DATE_A);
+        assertThat(callAs(STAFF_B, businessDates::find)).isEmpty();
+    }
+
+    @Test
+    void insideAScopeTodayIsThatTenantsBusinessDate() {
+        writeAs(STAFF_A, "insert into business_date (business_date) values (?)", DATE_A);
+        writeAs(STAFF_B, "insert into business_date (business_date) values (?)", DATE_B);
+
+        assertThat(tenantScope.callInTenant("ujia", businessDates::today)).isEqualTo(DATE_A);
+        assertThat(tenantScope.callInTenant("ujib", businessDates::today)).isEqualTo(DATE_B);
     }
 
     @Test

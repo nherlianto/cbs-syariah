@@ -9,6 +9,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import id.cbs.syariah.TestDatabase;
 import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
+import id.cbs.syariah.security.TenantScope;
+import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +39,9 @@ class BranchesTests {
 
     @Autowired
     Branches branches;
+
+    @Autowired
+    TenantScope tenantScope;
 
     @Autowired
     DSLContext dsl;
@@ -84,9 +91,49 @@ class BranchesTests {
     }
 
     @Test
-    void withoutATenantNoBranchExists() {
-        assertThat(branches.exists("002")).isFalse();
-        assertThat(callAsPlatformOperator("platform.op1", () -> branches.exists("002"))).isFalse();
+    void withoutATenantTheLookupFails() {
+        for (var code : new String[] {"002", "999", null}) {
+            assertThatThrownBy(() -> branches.exists(code)).as("no caller, code %s", code)
+                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> callAsPlatformOperator("platform.op1", () -> branches.exists(code)))
+                    .as("Platform Operator, code %s", code)
+                    .isInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    // Issue #16: on another thread
+
+    @Test
+    void onAnotherThreadWithoutATenantTheLookupFails() {
+        var thread = Executors.newSingleThreadExecutor();
+        try {
+            var startedByStaff = callAs(STAFF_A, () -> thread.submit(() -> branches.exists("002")));
+            assertThatThrownBy(startedByStaff::get).isInstanceOf(ExecutionException.class)
+                    .cause().isInstanceOf(IllegalStateException.class);
+
+            var startedInAScope = tenantScope.callInTenant("ujia", () -> thread.submit(() -> branches.exists("002")));
+            assertThatThrownBy(startedInAScope::get).isInstanceOf(ExecutionException.class)
+                    .cause().isInstanceOf(IllegalStateException.class);
+        } finally {
+            thread.shutdownNow();
+        }
+    }
+
+    @Test
+    void onAnotherThreadInsideAScopeTheTenantsBranchesExist() throws Exception {
+        writeAs(STAFF_B, "insert into branch (code, name) values ('009', 'Cabang B')");
+        var thread = Executors.newSingleThreadExecutor();
+        try {
+            assertThat(thread.submit(() -> existInScope("ujia")).get()).containsExactly(true, false);
+            assertThat(thread.submit(() -> existInScope("ujib")).get()).containsExactly(false, true);
+        } finally {
+            thread.shutdownNow();
+        }
+    }
+
+    /** Whether A's branch 002 and B's branch 009 exist for work scoped to this tenant. */
+    List<Boolean> existInScope(String tenantId) {
+        return tenantScope.callInTenant(tenantId, () -> List.of(branches.exists("002"), branches.exists("009")));
     }
 
     @Test
