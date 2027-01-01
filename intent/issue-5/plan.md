@@ -1,6 +1,6 @@
 # Plan: Maker-checker approval
 
-From: intent.md and spec.md (issue #5). C3 is decided as option A. **C1 and C2 are still pending.** This plan assumes option A for both, and the build does not start until their owners' decisions are recorded in `spec.md`. "Risks" says what option B would change.
+From: intent.md and spec.md (issue #5). C1 and C3 are decided as option A. **C2 is still pending.** This plan assumes option A for it, and the build does not start until its owner's decision is recorded in `spec.md`. "Risks" says what option B would change.
 
 Main paths are under `backend/src/main/java/id/cbs/syariah/`, test paths under `backend/src/test/java/id/cbs/syariah/`. There is no new dependency and no frontend change.
 
@@ -117,7 +117,6 @@ Then run spec-reviewer, security-reviewer and test-reviewer on the whole change.
 - **Step 4 is the riskiest.** It changes how every staff change works, and edits many existing tests. Reviewers should check that no assertion got weaker.
 - **Keycloak is called while the request and the staff row are locked.** A slow Keycloak (15 seconds at most per call) makes a second decision on the same request wait. Other requests are not affected.
 - **Losing the database connection during the commit.** The existing undo runs only when the database reports a rollback. If the outcome is unknown, it does not run, which narrows what step 5 of the spec's approval order says. The request then shows Pending or Approved, whichever the database kept. If Pending, approving again is still safe: an update sets the same state, and a create replaces the unused Keycloak user. If the new Staff Member has already set a password, the create gets 409 and bank IT must remove that user, as ADR 0012 already accepts.
-- **If C1 is decided as option B**, `StaffChangeRequests` refuses an update whose subject is the maker, with 403, and one test changes.
 - **If C2 is decided as option B**, the audit log needs a system actor: a new `actor_kind`, a migration and changes to `AuditableAction`. That is a larger change, and this plan would be revised first.
 - **Nobody can approve through a screen yet.** Once this is merged, staff changes in a running system need two API calls by two people.
 

@@ -150,7 +150,7 @@ C1. **A request about oneself.** Criterion 4 stops a Staff Member from *checking
 - Option B: refuse it. In a tenant with two HQ staff, neither one's details could then be changed until a third is added.
 
 Owner: security
-Decision: pending
+Decision: Option A (2027-01-01).
 
 C2. **Who the audit log names when a request expires.** Criterion 9 wants expiry audited, and every audit record names a person. Nobody decides an expiry: it is noticed when someone lists or acts on requests.
 - Option A (recommended): name the staff member whose action brought it to light, and mark the record as an automatic expiry. #21 adds a system actor, already planned for journals, and its sweep uses that.
