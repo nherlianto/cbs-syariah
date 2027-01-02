@@ -145,4 +145,4 @@ C3. **A computer left unattended.** These are the first screens with customer da
 - Option C: leave it as it is, and rely on staff locking their computer.
 
 Owner: security
-Decision: pending
+Decision: Option A (2027-01-02).
