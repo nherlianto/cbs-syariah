@@ -414,11 +414,65 @@ class ApprovalIntegrationTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"page=-1", "size=0", "size=101", "status=LAIN", "page=abc"})
+    @ValueSource(strings = {"page=-1", "size=0", "size=101", "status=LAIN", "page=abc", "list=LAIN"})
     void badListParametersAre400(String parameter) throws Exception {
         var parts = parameter.split("=");
-        list(CHECKER, parts[0], parts[1]).andExpect(status().isBadRequest());
+        list(CHECKER, parts[0], parts[1]).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID"));
         list(CHECKER, "size", "100").andExpect(status().isOk());
+    }
+
+    // Issue #39, R19: one of the two lists
+
+    @Test
+    void theTwoListsSplitWhatTheCallerSees() throws Exception {
+        int fromMaker = (int) make(rename("1"), MAKER);
+        int fromChecker = (int) make(rename("2"), CHECKER);
+        int aboutSubject = (int) make(rename("3"), SUBJECT);
+        int fromTeller = (int) make(accounting("4"), TELLER);
+
+        // Both are HQ: each checks what the other made, and never their own.
+        list(MAKER, "list", "TO_CHECK").andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].id").value(contains(aboutSubject, fromChecker)))
+                .andExpect(jsonPath("$.totalElements").value(2));
+        list(MAKER, "list", "MADE_BY_ME").andExpect(jsonPath("$.content[*].id").value(contains(fromMaker)))
+                .andExpect(jsonPath("$.totalElements").value(1));
+        list(CHECKER, "list", "TO_CHECK").andExpect(jsonPath("$.content[*].id").value(contains(aboutSubject, fromMaker)));
+        // Every one of these requests is about them.
+        list(SUBJECT, "list", "TO_CHECK").andExpect(jsonPath("$.content").value(empty()));
+        list(SUBJECT, "list", "MADE_BY_ME").andExpect(jsonPath("$.content[*].id").value(contains(aboutSubject)));
+        // May check nothing.
+        list(TELLER, "list", "TO_CHECK").andExpect(jsonPath("$.content").value(empty()));
+        list(TELLER, "list", "MADE_BY_ME").andExpect(jsonPath("$.content[*].id").value(contains(fromTeller)));
+        list(ACCOUNTANT, "list", "TO_CHECK").andExpect(jsonPath("$.content[*].id").value(contains(fromTeller)));
+    }
+
+    @Test
+    void aListIsPagedAndFilteredWithoutTheOthersRequests() throws Exception {
+        var mine = new ArrayList<Integer>();
+        for (int i = 1; i <= 3; i++) {
+            mine.add((int) make(rename("m" + i), MAKER));
+            make(rename("c" + i), CHECKER);
+        }
+        act(CHECKER, mine.get(1), "reject").andExpect(status().isOk());
+
+        list(CHECKER, "list", "TO_CHECK", "size", "2").andExpect(jsonPath("$.content[*].id").value(contains(mine.get(2), mine.get(1))))
+                .andExpect(jsonPath("$.totalElements").value(3));
+        list(CHECKER, "list", "TO_CHECK", "size", "2", "page", "1").andExpect(jsonPath("$.content[*].id").value(contains(mine.get(0))));
+        list(CHECKER, "list", "TO_CHECK", "status", "PENDING").andExpect(jsonPath("$.content[*].id").value(contains(mine.get(2), mine.get(0))));
+        list(MAKER, "list", "MADE_BY_ME", "status", "REJECTED").andExpect(jsonPath("$.content[*].id").value(contains(mine.get(1))));
+    }
+
+    @ParameterizedTest
+    @EnumSource(ApprovalList.class)
+    void neitherListReachesAnotherBranchOrTenant(ApprovalList list) throws Exception {
+        make(inBranch001("1"), MAKER_001);
+        make(rename("2"), MAKER);
+
+        for (var outsider : List.of(staff("ujia", "ujia.teller1", "002", StaffRole.TELLER), ACCOUNTANT_002, HQ_B,
+                staff("ujib", "ujia.hq1", "001", StaffRole.HQ))) {
+            list(outsider, "list", list.name()).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        }
     }
 
     // R6: approving
@@ -461,7 +515,8 @@ class ApprovalIntegrationTests {
         long id = make();
 
         for (var refused : List.of(MAKER, SUBJECT, TELLER, ACCOUNTANT)) {
-            act(refused, id, action).andExpect(status().isForbidden()).andExpect(jsonPath("$.status").value(403));
+            act(refused, id, action).andExpect(status().isForbidden()).andExpect(jsonPath("$.status").value(403))
+                    .andExpect(jsonPath("$.code").value("NOT_ALLOWED"));
         }
 
         assertThat(statusOf(id)).isEqualTo("PENDING");
@@ -504,10 +559,12 @@ class ApprovalIntegrationTests {
             mvc.perform(post("/api/approvals/{id}/reject", id).header("Authorization", bearer(CHECKER))
                             .contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.errors.reason").exists());
+                    .andExpect(jsonPath("$.errors.reason").exists())
+                    .andExpect(jsonPath("$.code").value("INVALID"));
         }
         mvc.perform(post("/api/approvals/{id}/reject", id).header("Authorization", bearer(CHECKER)))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID"));
         assertThat(statusOf(id)).isEqualTo("PENDING");
 
         mvc.perform(post("/api/approvals/{id}/reject", id).header("Authorization", bearer(CHECKER))
@@ -550,9 +607,10 @@ class ApprovalIntegrationTests {
         assertThat(statusOf(id)).isEqualTo(decided.name());
         int applied = handler.calls;
 
-        act(CHECKER, id, "approve").andExpect(status().isConflict());
-        act(CHECKER, id, "reject").andExpect(status().isConflict());
-        act(MAKER, id, "withdraw").andExpect(status().isConflict());
+        for (var refused : List.of(act(CHECKER, id, "approve"), act(CHECKER, id, "reject"), act(MAKER, id, "withdraw"))) {
+            refused.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOT_PENDING"))
+                    .andExpect(jsonPath("$.requestStatus").value(decided.name()));
+        }
 
         assertThat(statusOf(id)).isEqualTo(decided.name());
         assertThat(handler.calls).isEqualTo(applied);
@@ -591,10 +649,11 @@ class ApprovalIntegrationTests {
     void aConflictIs409AndTheRequestStaysPending() throws Exception {
         long id = make();
         handler.afterApplying = () -> {
-            throw new ApprovalConflictException("Sudah berubah");
+            throw new ApprovalConflictException("UJI_BERUBAH", "Sudah berubah");
         };
 
-        act(CHECKER, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.detail").value("Sudah berubah"));
+        act(CHECKER, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.detail").value("Sudah berubah"))
+                .andExpect(jsonPath("$.code").value("UJI_BERUBAH"));
 
         assertThat(branchName()).isEqualTo("Lama");
         assertThat(statusOf(id)).isEqualTo("PENDING");
@@ -612,6 +671,7 @@ class ApprovalIntegrationTests {
 
         act(CHECKER, id, "approve").andExpect(status().isBadGateway())
                 .andExpect(content().string(containsString("UJI_MATI")))
+                .andExpect(jsonPath("$.code").value("OTHER_SYSTEM_FAILED"))
                 .andExpect(content().string(not(containsString("rahasia"))));
 
         assertThat(branchName()).isEqualTo("Lama");
@@ -667,7 +727,8 @@ class ApprovalIntegrationTests {
         businessDate(LAST_DAY.plusDays(1));
 
         act(action.equals("withdraw") ? MAKER : CHECKER, id, action).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail").value(containsString("expired")));
+                .andExpect(jsonPath("$.detail").value(containsString("expired")))
+                .andExpect(jsonPath("$.code").value("NOT_PENDING")).andExpect(jsonPath("$.requestStatus").value("EXPIRED"));
 
         assertThat(statusOf(id)).as("kept although the action was refused").isEqualTo("EXPIRED");
         assertThat(row(id).get("decided_by")).as("nobody decided it").isNull();
@@ -780,6 +841,15 @@ class ApprovalIntegrationTests {
     }
 
     @Test
+    void aListingIsAuditedWithTheListAskedFor() throws Exception {
+        list(CHECKER, "list", "TO_CHECK").andExpect(status().isOk());
+        list(CHECKER).andExpect(status().isOk());
+
+        assertThat(owner.fetch("select after->>'list' from audit_record order by id").getValues(0, String.class))
+                .containsExactly("TO_CHECK", null);
+    }
+
+    @Test
     void aListingIsAuditedWithTheRequestsItShowed() throws Exception {
         long first = make(rename("1"), MAKER);
         long second = make(rename("2"), MAKER);
@@ -864,7 +934,7 @@ class ApprovalIntegrationTests {
             act(outsider, id, action).andExpect(status().isNotFound());
             list(outsider).andExpect(jsonPath("$.totalElements").value(0));
         }
-        act(CHECKER, 999_999_999, action).andExpect(status().isNotFound());
+        act(CHECKER, 999_999_999, action).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
 
         assertThat(statusOf(id)).isEqualTo("PENDING");
     }
@@ -882,7 +952,7 @@ class ApprovalIntegrationTests {
         long id = make();
         List<Runnable> operations = List.of(
                 () -> tx.execute(s -> approvals.request(rename("2"), MAKER)),
-                () -> decisions.list(Optional.empty(), 0, 20, MAKER),
+                () -> decisions.list(Optional.empty(), Optional.empty(), 0, 20, MAKER),
                 () -> decisions.approve(id, CHECKER),
                 () -> decisions.reject(id, "x", CHECKER),
                 () -> decisions.withdraw(id, MAKER));

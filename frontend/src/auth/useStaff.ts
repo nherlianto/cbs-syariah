@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { useAuth } from 'react-oidc-context'
+import { createContext, useContext } from 'react'
 
 /** The logged-in staff member, as the backend sees them (GET /api/me). */
 export type Staff = {
@@ -10,32 +9,30 @@ export type Staff = {
   roles: string[]
 }
 
-type StaffState =
-  | { status: 'loading' }
-  | { status: 'loaded'; staff: Staff }
-  | { status: 'error'; message: string }
+export const StaffContext = createContext<Staff | null>(null)
 
-export function useStaff(): StaffState {
-  const token = useAuth().user?.access_token
-  const [state, setState] = useState<StaffState>({ status: 'loading' })
-
-  useEffect(() => {
-    if (!token) return
-    const controller = new AbortController()
-    fetch('/api/me', { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
-      .then(async (res) => {
-        if (!res.ok) {
-          if (res.status === 401) throw new Error('Your account is not set up for the back office (missing tenant or branch?)')
-          if (res.status === 403) throw new Error('Platform Operators do not use the back office')
-          throw new Error(`Server error ${res.status}`)
-        }
-        setState({ status: 'loaded', staff: (await res.json()) as Staff })
-      })
-      .catch((e: unknown) => {
-        if (!controller.signal.aborted) setState({ status: 'error', message: e instanceof Error ? e.message : String(e) })
-      })
-    return () => controller.abort()
-  }, [token])
-
-  return state
+export function useStaff(): Staff {
+  const staff = useContext(StaffContext)
+  if (!staff) throw new Error('useStaff needs StaffProvider around it')
+  return staff
 }
+
+const ROLE_LABELS: Record<string, string> = {
+  TELLER: 'teller',
+  SUPERVISOR: 'supervisor',
+  BACKOFFICE: 'back office',
+  HQ: 'kantor pusat',
+  ACCOUNTING: 'akuntansi',
+  DPS: 'DPS',
+}
+
+export const roleLabel = (role: string) => ROLE_LABELS[role] ?? role
+
+const hasAny = (staff: Staff, roles: string[]) => staff.roles.some((role) => roles.includes(role))
+
+// What to offer, not what is permitted: the backend checks every call (CustomerRoleInterceptor).
+export const mayMakeCustomers = (staff: Staff) => hasAny(staff, ['TELLER', 'BACKOFFICE'])
+export const mayReadCustomers = (staff: Staff) => hasAny(staff, ['TELLER', 'BACKOFFICE', 'SUPERVISOR', 'HQ'])
+export const isHq = (staff: Staff) => hasAny(staff, ['HQ'])
+/** Some kind of Approval Request exists that this role checks. */
+export const checksRequests = (staff: Staff) => hasAny(staff, ['SUPERVISOR', 'HQ'])

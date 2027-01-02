@@ -116,9 +116,16 @@ class JooqApprovalRequests {
                 .fetch(JooqApprovalRequests::toStoredRequest);
     }
 
-    ApprovalPage findPageVisibleTo(StaffUser staff, List<String> checkableKinds, Optional<ApprovalStatus> status, int page,
-            int size) {
+    ApprovalPage findPageVisibleTo(StaffUser staff, List<String> checkableKinds, Optional<ApprovalList> list,
+            Optional<ApprovalStatus> status, int page, int size) {
+        // Narrows what is visible, and never replaces it.
         var condition = visibleTo(staff, checkableKinds);
+        if (list.isPresent()) {
+            condition = condition.and(switch (list.get()) {
+                case TO_CHECK -> MAKER.ne(staff.username());
+                case MADE_BY_ME -> MAKER.eq(staff.username());
+            });
+        }
         if (status.isPresent()) {
             condition = condition.and(STATUS.eq(status.get().name()));
         }

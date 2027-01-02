@@ -21,7 +21,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 import tools.jackson.core.JacksonException;
 
 /**
- * Problem details for the customer API, with an {@code errors} map of field to message. They name fields
+ * Problem details for the customer API, with a fixed {@code code} by which screens choose their own text,
+ * and for invalid data an {@code errors} map of field to message. They name fields
  * and never repeat what was sent, because it is customer data.
  */
 @RestControllerAdvice(assignableTypes = CustomerController.class)
@@ -29,13 +30,13 @@ class CustomerErrorHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler
     ProblemDetail notFound(CustomerNotFoundException e, WebRequest request) {
-        return problem(HttpStatus.NOT_FOUND, e.getMessage(), request);
+        return problem(HttpStatus.NOT_FOUND, "NOT_FOUND", e.getMessage(), request);
     }
 
     /** {@code existing} lists each customer's CIF number and home branch, and nothing else. */
     @ExceptionHandler
     ProblemDetail exists(CustomerExistsException e, WebRequest request) {
-        var problem = problem(HttpStatus.CONFLICT, e.getMessage(), request);
+        var problem = problem(HttpStatus.CONFLICT, e.reason().name(), e.getMessage(), request);
         problem.setProperty("reason", e.reason());
         problem.setProperty("existing", e.matches());
         return problem;
@@ -43,7 +44,7 @@ class CustomerErrorHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler
     ProblemDetail pendingApprovalExists(PendingApprovalExistsException e, WebRequest request) {
-        return problem(HttpStatus.CONFLICT, e.getMessage(), request);
+        return problem(HttpStatus.CONFLICT, "PENDING_REQUEST_EXISTS", e.getMessage(), request);
     }
 
     @ExceptionHandler
@@ -74,7 +75,7 @@ class CustomerErrorHandler extends ResponseEntityExceptionHandler {
             HttpMessageNotReadableException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         var path = e.getCause() instanceof JacksonException json ? path(json) : "";
         var problem = path.isEmpty()
-                ? problem(HttpStatus.BAD_REQUEST, "The request body is not valid JSON", request)
+                ? problem(HttpStatus.BAD_REQUEST, "INVALID", "The request body is not valid JSON", request)
                 : invalid(Map.of(path, "is not a valid value"), request);
         return ResponseEntity.badRequest().body(problem);
     }
@@ -98,13 +99,25 @@ class CustomerErrorHandler extends ResponseEntityExceptionHandler {
     }
 
     private static ProblemDetail invalid(Map<String, String> errors, WebRequest request) {
-        var problem = problem(HttpStatus.BAD_REQUEST, "Invalid customer data", request);
+        var problem = problem(HttpStatus.BAD_REQUEST, "INVALID", "Invalid customer data", request);
         problem.setProperty("errors", errors);
         return problem;
     }
 
-    private static ProblemDetail problem(HttpStatus status, String detail, WebRequest request) {
+    /** What Spring refuses by itself, such as an unknown choice in the address, carries a code too. */
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(
+            Exception e, Object body, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        var response = super.handleExceptionInternal(e, body, headers, status, request);
+        if (status.is4xxClientError() && response != null && response.getBody() instanceof ProblemDetail problem) {
+            problem.setProperty("code", "INVALID");
+        }
+        return response;
+    }
+
+    private static ProblemDetail problem(HttpStatus status, String code, String detail, WebRequest request) {
         var problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setProperty("code", code);
         if (request instanceof ServletWebRequest servlet) {
             problem.setInstance(URI.create(servlet.getRequest().getRequestURI()));
         }

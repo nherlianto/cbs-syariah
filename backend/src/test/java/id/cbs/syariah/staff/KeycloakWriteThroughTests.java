@@ -230,8 +230,11 @@ class KeycloakWriteThroughTests {
         assertThat(keycloak.messages()).singleElement().satisfies(message -> {
             List<String> to = JsonPath.read(message, "$.To[*].Address");
             assertThat(to).containsExactly("uji01@contoh.test");
+            assertThat(message).containsEntry("Subject", "Perbarui akun CBS Syariah Anda");
+            assertThat(keycloak.messageHtml((String) message.get("ID")))
+                    .contains("Kantor pusat meminta Anda", "Ganti kata sandi", "/realms/cbs/login-actions/action-token");
             assertThat(keycloak.messageText((String) message.get("ID")))
-                    .contains("Update Password")
+                    .contains("Kantor pusat meminta Anda", "Ganti kata sandi")
                     .contains("/realms/cbs/login-actions/action-token");
         });
     }

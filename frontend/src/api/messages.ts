@@ -1,0 +1,27 @@
+import { ApiError } from './client.ts'
+
+const BY_CODE: Record<string, string> = {
+  NOT_FOUND: 'Data tidak ditemukan, atau berada di cabang lain.',
+  NOT_ALLOWED: 'Anda tidak berwenang memutuskan permintaan ini.',
+  PENDING_REQUEST_EXISTS: 'Masih ada permintaan untuk nasabah ini yang menunggu persetujuan. Tunggu sampai permintaan itu diputuskan.',
+  RECORD_CHANGED: 'Data telah berubah sejak permintaan ini dibuat, sehingga tidak dapat disetujui. Tolak permintaan ini agar dapat dibuat ulang.',
+  NO_LONGER_VALID: 'Data yang diminta sudah tidak memenuhi syarat, sehingga tidak dapat disetujui. Tolak permintaan ini.',
+  NIK_TAKEN: 'NIK ini sudah dimiliki nasabah lain, sehingga permintaan tidak dapat disetujui. Tolak permintaan ini.',
+  POSSIBLE_DUPLICATE:
+    'Sejak permintaan ini dibuat, muncul nasabah lain yang mungkin orang yang sama. Tolak permintaan ini agar pembuatnya dapat memeriksa.',
+  USERNAME_TAKEN: 'Nama pengguna ini sudah dipakai, sehingga permintaan tidak dapat disetujui. Tolak permintaan ini.',
+  EMAIL_TAKEN: 'Email ini sudah dipakai staf lain, sehingga permintaan tidak dapat disetujui. Tolak permintaan ini.',
+  OTHER_SYSTEM_FAILED:
+    'Sistem lain sedang gagal. Tidak ada yang berubah dan permintaan masih menunggu. Aman untuk menyetujuinya lagi nanti.',
+}
+
+/** What to tell the staff member, in our own words and never the server's. */
+export function messageFor(error: unknown): string {
+  if (!(error instanceof ApiError)) return 'Terjadi kesalahan di layar ini. Silakan coba lagi.'
+  if (error.status === 0) return 'Server tidak dapat dihubungi. Periksa koneksi, lalu coba lagi.'
+  const known = error.code && BY_CODE[error.code]
+  if (known) return known
+  if (error.status === 403) return 'Anda tidak memiliki akses untuk tindakan ini.'
+  if (error.status === 400) return 'Permintaan ini ditolak karena isinya tidak sesuai. Periksa isian, lalu coba lagi.'
+  return 'Server sedang bermasalah. Silakan coba lagi.'
+}

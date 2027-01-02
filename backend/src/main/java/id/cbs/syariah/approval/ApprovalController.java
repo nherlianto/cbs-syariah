@@ -41,11 +41,12 @@ class ApprovalController {
 
     @GetMapping
     ApprovalPage list(
+            @RequestParam Optional<ApprovalList> list,
             @RequestParam Optional<ApprovalStatus> status,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_PAGE_SIZE) int size,
             @AuthenticationPrincipal StaffUser staff) {
-        return decisions.list(status, page, size, staff);
+        return decisions.list(list, status, page, size, staff);
     }
 
     @PostMapping("/{id}/approve")

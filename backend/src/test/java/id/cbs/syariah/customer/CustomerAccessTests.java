@@ -119,7 +119,7 @@ class CustomerAccessTests extends CustomerApiTest {
         registered(1);
 
         for (var outsider : List.of(TELLER_001, SUPERVISOR_001)) {
-            view(outsider, FIRST).andExpect(status().isNotFound());
+            view(outsider, FIRST).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
             for (Map<String, Object> criteria : List.<Map<String, Object>>of(Map.of("cifNumber", FIRST), Map.of("nik", nik(1)),
                     Map.of("name", "nasabah"))) {
                 search(outsider, criteria).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));

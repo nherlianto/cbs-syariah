@@ -80,12 +80,12 @@ class CustomerRegister implements Customers {
     }
 
     private static ApprovalConflictException changed() {
-        return new ApprovalConflictException("The customer has changed since this was asked for");
+        return new ApprovalConflictException("RECORD_CHANGED", "The customer has changed since this was asked for");
     }
 
     private void requireStillValid(CustomerData data) {
         if (!CustomerRules.violations(data, context.businessDate()).isEmpty()) {
-            throw new ApprovalConflictException("The customer's data is no longer valid");
+            throw new ApprovalConflictException("NO_LONGER_VALID", "The customer's data is no longer valid");
         }
     }
 
@@ -95,7 +95,8 @@ class CustomerRegister implements Customers {
         }
         if (checkDuplicates && customers.findPossibleDuplicates(data, cifNumber).stream()
                 .anyMatch(match -> !differentFrom.contains(match.cifNumber()))) {
-            throw new ApprovalConflictException("Another customer who may be the same person has appeared since this was asked for");
+            throw new ApprovalConflictException("POSSIBLE_DUPLICATE",
+                    "Another customer who may be the same person has appeared since this was asked for");
         }
     }
 
@@ -112,7 +113,7 @@ class CustomerRegister implements Customers {
     }
 
     private static ApprovalConflictException nikTaken() {
-        return new ApprovalConflictException("This NIK already belongs to a customer");
+        return new ApprovalConflictException("NIK_TAKEN", "This NIK already belongs to a customer");
     }
 
     // Reads are not read-only transactions: their audit record is written in the same transaction.

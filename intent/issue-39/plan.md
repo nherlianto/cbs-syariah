@@ -14,7 +14,7 @@ Backend paths are under `backend/src/main/java/id/cbs/syariah/`, screens under `
 | `approval/ApprovalController.java`, `ApprovalDecisions.java` | Optional `list` parameter, passed on and added to the listing's audit record when given. An unknown value gets 400, as an unknown status does |
 | `approval/JooqApprovalRequests.java` | `findPageVisibleTo` narrows its existing condition: `TO_CHECK` is a checkable kind, not made by the caller and not about them; `MADE_BY_ME` is the caller as maker. Both stay inside `inBranchOpenTo` |
 | `approval/ApprovalConflictException.java` | Gains a fixed `code`, given by the module that throws it |
-| `approval/ApprovalErrorHandler.java` | Adds `code` to each refusal, and `status` to `NOT_PENDING` |
+| `approval/ApprovalErrorHandler.java` | Adds `code` to each refusal, and `requestStatus` to `NOT_PENDING` (`status` is the HTTP status in every problem detail) |
 | `customer/CustomerRegister.java`, `staff/StaffApprovalHandler.java` | Pass the code |
 | `customer/CustomerErrorHandler.java` | Adds `code` to each refusal |
 
@@ -30,7 +30,7 @@ A 401, and the 403 for a role, have no body today and stay so. The screens go by
 
 | File | What it does |
 |---|---|
-| `package.json` | Adds `react-router` 8 and `dayjs` (already used inside Ant Design), and for development `vitest` 5, `jsdom`, and Testing Library (`react`, `dom`, `user-event`, `jest-dom`). Adds the script `test` |
+| `package.json` | Adds `react-router` 8, and for development `vitest` 5, `jsdom`, and Testing Library (`react`, `dom`, `user-event`, `jest-dom`). Adds the script `test` |
 | `vite.config.ts`, `src/test/setup.ts` | Test environment. The setup fails any test in which something is logged to the console or written to browser storage |
 | `index.html`, `main.tsx` | Language `id`, Ant Design's Indonesian texts and Indonesian dates |
 | `App.tsx` | Becomes the frame: header, menu by role, and the routes |
@@ -139,3 +139,18 @@ Frontend tests are named by their file, `*.test.ts(x)`. They run the real screen
 | R30 | The tests above, and the browser run reported in the PR |
 
 Tenant isolation is proved in the backend tests of R19. No golden, jqwik or EOD scenario test is needed: no money moves, and nothing is calculated.
+
+## Changes made while building
+
+- `NOT_PENDING` carries the request's status as `requestStatus`, because `status` is the HTTP status in every problem detail.
+- `dayjs` is not added. Dates are typed as dd/mm/yyyy and formatted without a library.
+- The router and the frame are in `Screens.tsx`, and `App.tsx` only puts login, the idle logout and the staff member around them. `auth/session.ts` ends a session for one of three reasons. Logging out is a route, so that an unsent form asks first.
+- Sending the form, with its refusals and duplicates, is in `customer/CustomerEditor.tsx`, which registering and changing share. `LeaveGuard.tsx`, `ValueSections.tsx` and `values.ts` are shared by several screens.
+- After a logout for inactivity, Keycloak sends the browser back with `?keluar=tidak-aktif`, so that the login screen can say why.
+- Going back to the list after a decision loads it again, which writes one audit record. Taking the request out on screen only would shift the pages and hide a request (R19).
+- When a session ends in one tab, the other tabs of the browser clear their screens too. A 401 ends only the tab that got it, because another tab may hold an unsent form and a login that still works. Before logging out, `auth/keycloak.ts` asks whether Keycloak answers. If it does not, the login is dropped here and the screen says that the session there may still be open.
+- Keycloak takes its texts for e-mails from the same place as its pages, so the e-mail that asks a new Staff Member to set a password is in Indonesian too. `KeycloakWriteThroughTests` now expects that text.
+- A 400 that Spring itself gives, such as for an unknown `list`, carries `code` `INVALID` too.
+- There is no `AmountInput` file: it is part of `CustomerForm.tsx`. Some test files cover several source files: the form is in the `RegisterPage` tests, the record in `SearchPage`, one request in `ApprovalsPage`, and `api/client.ts` in `messages` and the screens' own tests.
+- Steps 2 to 7 are one commit, because the menu, the screens and their tests depend on each other.
+- Choosing a menu item again starts its screen again: an open request goes back to the list, and the registration form empties, after asking when something in it is unsent. The browser run showed that the menu did nothing there.

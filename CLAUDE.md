@@ -17,7 +17,7 @@ docker compose -f infra/docker-compose.yml up -d   # Postgres :15432, Keycloak :
 ./gradlew build                                    # compile + all backend tests (needs JDK 21 and Docker for Testcontainers)
 ./gradlew :backend:test --tests 'id.cbs.syariah.shared.MoneyTests'   # one test class
 ./gradlew :backend:bootRun                         # runs with the "dev" profile: dev DB credentials + dev tenant seed
-cd frontend && npm run dev | npm run build | npm run lint
+cd frontend && npm run dev | npm test | npm run build | npm run lint   # needs Node.js 22.22+
 ```
 
 Dev logins (password = username). Two tenants, `bprsa` and `bprsb`, each with branches 001 and 002 and matching staff directory records seeded by `backend/src/main/resources/db/dev/R__dev_seed.sql`:
@@ -49,6 +49,8 @@ docs/      adr/ (decisions), sdlc.md (how work flows)
 intent/    one folder per issue: intent.md, spec.md, plan.md
 scripts/   factory.sh, which runs the stages with headless Claude Code
 ```
+
+Everything staff read on a screen is in Bahasa Indonesia; code, API and comments are in English. Screens choose their text by the `code` of a problem detail and never show the server's own. Customer data never goes to the browser's address (a CIF number may), history, storage or console; `frontend/src/test/setup.ts` checks storage and console in every test.
 
 Modules call each other only through a module's public API or application events, and each module owns its own tables. `ModularityTests` enforces this. `shared` is the only module every other module may depend on, and it holds value types only.
 
@@ -108,6 +110,6 @@ Every change that moves money preserves all of these:
 Before calling a task complete, run these and report their real results:
 
 - Backend: `./gradlew build` ends with `BUILD SUCCESSFUL`.
-- Frontend, if touched: `npm run lint` and `npm run build` in `frontend/` both exit 0.
+- Frontend, if touched: `npm test`, `npm run lint` and `npm run build` in `frontend/` all exit 0.
 
 When a test fails, fix the code, not the test. Never skip, weaken or delete a test to get a pass. For a bug, first write a test that fails because of it.
