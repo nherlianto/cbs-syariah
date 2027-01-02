@@ -117,7 +117,8 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         person.remove(field);
 
         register(TELLER, body(person)).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errors").value(hasKey("customer." + field)));
+                .andExpect(jsonPath("$.errors").value(hasKey("customer." + field)))
+                .andExpect(jsonPath("$.code").value("INVALID"));
         assertThat(requestCount()).isZero();
     }
 
@@ -242,7 +243,7 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         registered(1);
 
         register(TELLER, body(with(person(2), "nik", nik(1)), FIRST)).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.reason").value("NIK_TAKEN"))
+                .andExpect(jsonPath("$.reason").value("NIK_TAKEN")).andExpect(jsonPath("$.code").value("NIK_TAKEN"))
                 .andExpect(jsonPath("$.existing[0].cifNumber").value(FIRST));
     }
 
@@ -250,7 +251,7 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
     void aNikHasOnePendingRegistration() throws Exception {
         long id = id(register(TELLER, body(person(1))));
 
-        register(BACKOFFICE, body(person(1))).andExpect(status().isConflict());
+        register(BACKOFFICE, body(person(1))).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PENDING_REQUEST_EXISTS"));
 
         act(SUPERVISOR, id, "reject").andExpect(status().isOk());
         register(BACKOFFICE, body(person(1))).andExpect(status().isAccepted());
@@ -377,7 +378,7 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         var triplet = with(person(3), "motherMaidenName", "Ibu Uji 1");
 
         for (var named : List.of(new String[] {FIRST}, new String[] {FIRST, SECOND, "0000000009"})) {
-            register(TELLER, body(triplet, named)).andExpect(status().isConflict())
+            register(TELLER, body(triplet, named)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POSSIBLE_DUPLICATE"))
                     .andExpect(jsonPath("$.existing[*].cifNumber").value(contains(FIRST, SECOND)));
         }
         register(TELLER, body(triplet, SECOND, FIRST)).andExpect(status().isAccepted());
@@ -423,7 +424,8 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         registered(1);
         change(TELLER, FIRST, body(with(person(1), "occupation", "Guru"))).andExpect(status().isAccepted());
 
-        change(BACKOFFICE, FIRST, body(with(person(1), "occupation", "Petani"))).andExpect(status().isConflict());
+        change(BACKOFFICE, FIRST, body(with(person(1), "occupation", "Petani"))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PENDING_REQUEST_EXISTS"));
     }
 
     @Test
@@ -468,7 +470,7 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         long id = id(change(TELLER, FIRST, body(with(person(1), "occupation", "Guru"))));
         owner.execute("update customer set mobile_number = '080000000009' where tenant_id = 'ujia'");
 
-        act(SUPERVISOR, id, "approve").andExpect(status().isConflict());
+        act(SUPERVISOR, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RECORD_CHANGED"));
 
         assertThat(requestStatus(id)).isEqualTo("PENDING");
         assertThat(column("occupation", FIRST)).isEqualTo("Pedagang");
@@ -480,7 +482,7 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         long id = id(register(TELLER, body(person(2))));
         owner.execute("update customer set nik = ? where tenant_id = 'ujia'", nik(2));
 
-        act(SUPERVISOR, id, "approve").andExpect(status().isConflict())
+        act(SUPERVISOR, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NIK_TAKEN"))
                 .andExpect(content().string(not(containsString(nik(2)))));
 
         assertThat(requestStatus(id)).isEqualTo("PENDING");
@@ -491,7 +493,7 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         long id = id(register(TELLER, body(with(person(2), "motherMaidenName", "Ibu Uji 1"))));
         registered(1);
 
-        act(SUPERVISOR, id, "approve").andExpect(status().isConflict());
+        act(SUPERVISOR, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POSSIBLE_DUPLICATE"));
 
         assertThat(requestStatus(id)).isEqualTo("PENDING");
         assertThat(customers("ujia")).isOne();
@@ -503,7 +505,7 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         long id = id(change(TELLER, FIRST, body(with(person(1), "fullName", "Nasabah Uji 2"))));
         registered(2);
 
-        act(SUPERVISOR, id, "approve").andExpect(status().isConflict());
+        act(SUPERVISOR, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POSSIBLE_DUPLICATE"));
 
         assertThat(requestStatus(id)).isEqualTo("PENDING");
         assertThat(column("full_name", FIRST)).isEqualTo("Nasabah Uji 1");
@@ -515,7 +517,7 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         long id = id(register(TELLER, body(with(person(3), "motherMaidenName", "Ibu Uji 1"), FIRST)));
         registered(with(person(2), "fullName", "Nasabah Uji 3"));
 
-        act(SUPERVISOR, id, "approve").andExpect(status().isConflict());
+        act(SUPERVISOR, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POSSIBLE_DUPLICATE"));
 
         assertThat(requestStatus(id)).isEqualTo("PENDING");
         assertThat(customers("ujia")).isEqualTo(2);
@@ -530,7 +532,7 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         owner.execute("update business_date set business_date = '2020-01-01' where tenant_id = 'ujia'");
 
         for (long id : List.of(registration, change)) {
-            act(SUPERVISOR, id, "approve").andExpect(status().isConflict());
+            act(SUPERVISOR, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NO_LONGER_VALID"));
             assertThat(requestStatus(id)).isEqualTo("PENDING");
         }
     }

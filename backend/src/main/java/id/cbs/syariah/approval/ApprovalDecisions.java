@@ -33,14 +33,15 @@ class ApprovalDecisions {
         this.transaction = transaction;
     }
 
-    /** The requests this staff member may check and those they made, newest first. Not read-only: it is audited and may expire some. */
+    /** The requests this staff member may check and those they made, or one of the two lists, newest first. Not read-only: it is audited and may expire some. */
     @Transactional
-    ApprovalPage list(Optional<ApprovalStatus> status, int page, int size, StaffUser actor) {
+    ApprovalPage list(Optional<ApprovalList> list, Optional<ApprovalStatus> status, int page, int size, StaffUser actor) {
         context.requireInTheirTenant(actor);
         var checkable = handlers.checkableBy(actor);
         expiry.expireOverdueVisibleTo(actor, checkable);
-        var result = requests.findPageVisibleTo(actor, checkable, status, page, size);
+        var result = requests.findPageVisibleTo(actor, checkable, list, status, page, size);
         var criteria = new LinkedHashMap<String, Object>();
+        list.ifPresent(l -> criteria.put("list", l.name()));
         status.ifPresent(s -> criteria.put("status", s.name()));
         criteria.put("page", page);
         criteria.put("size", size);

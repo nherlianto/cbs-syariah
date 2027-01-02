@@ -309,7 +309,7 @@ class StaffApprovalIntegrationTests {
         owner.execute("update staff_member set " + change + " where id = ?", staffId);
         var changed = staffRow();
 
-        act(CHECKER, id, "approve").andExpect(status().isConflict());
+        act(CHECKER, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RECORD_CHANGED"));
 
         assertThat(requestStatus(id)).isEqualTo("PENDING");
         assertThat(staffRow()).isEqualTo(changed);
@@ -321,7 +321,7 @@ class StaffApprovalIntegrationTests {
         long id = askForUpdate();
         owner.execute("delete from staff_member where id = ?", staffId);
 
-        act(CHECKER, id, "approve").andExpect(status().isConflict());
+        act(CHECKER, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RECORD_CHANGED"));
         assertThat(requestStatus(id)).isEqualTo("PENDING");
     }
 
@@ -335,6 +335,7 @@ class StaffApprovalIntegrationTests {
 
         for (long id : new long[] {sameUsername, sameEmail, update}) {
             act(CHECKER, id, "approve").andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value(id == sameUsername ? "USERNAME_TAKEN" : "EMAIL_TAKEN"))
                     .andExpect(jsonPath("$.detail").value(containsString("already exists")));
             assertThat(requestStatus(id)).isEqualTo("PENDING");
         }
@@ -350,7 +351,7 @@ class StaffApprovalIntegrationTests {
         owner.execute("delete from branch where tenant_id = 'ujia' and code = '002'");
 
         for (long id : new long[] {create, update}) {
-            act(CHECKER, id, "approve").andExpect(status().isConflict());
+            act(CHECKER, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NO_LONGER_VALID"));
             assertThat(requestStatus(id)).isEqualTo("PENDING");
         }
         assertNothingChanged();
@@ -363,7 +364,7 @@ class StaffApprovalIntegrationTests {
 
         approveDuring(id, "insert into staff_member (tenant_id, username, full_name, email, branch_code, status, created_at,"
                 + " updated_at) values ('ujia', 'ujia.kedua', 'Staf Uji', 'lain@contoh.test', '001', 'ACTIVE', now(), now())")
-                .andExpect(status().isConflict())
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EMAIL_TAKEN"))
                 .andExpect(jsonPath("$.detail").value(containsString("already exists")));
 
         assertThat(requestStatus(id)).isEqualTo("PENDING");

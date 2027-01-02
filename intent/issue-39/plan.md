@@ -14,7 +14,7 @@ Backend paths are under `backend/src/main/java/id/cbs/syariah/`, screens under `
 | `approval/ApprovalController.java`, `ApprovalDecisions.java` | Optional `list` parameter, passed on and added to the listing's audit record when given. An unknown value gets 400, as an unknown status does |
 | `approval/JooqApprovalRequests.java` | `findPageVisibleTo` narrows its existing condition: `TO_CHECK` is a checkable kind, not made by the caller and not about them; `MADE_BY_ME` is the caller as maker. Both stay inside `inBranchOpenTo` |
 | `approval/ApprovalConflictException.java` | Gains a fixed `code`, given by the module that throws it |
-| `approval/ApprovalErrorHandler.java` | Adds `code` to each refusal, and `status` to `NOT_PENDING` |
+| `approval/ApprovalErrorHandler.java` | Adds `code` to each refusal, and `requestStatus` to `NOT_PENDING` (`status` is the HTTP status in every problem detail) |
 | `customer/CustomerRegister.java`, `staff/StaffApprovalHandler.java` | Pass the code |
 | `customer/CustomerErrorHandler.java` | Adds `code` to each refusal |
 

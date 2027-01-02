@@ -6,6 +6,7 @@ import id.cbs.syariah.approval.ApprovalRequest;
 import id.cbs.syariah.approval.ApprovalUnavailableException;
 import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
+import java.util.Locale;
 import org.springframework.dao.DuplicateKeyException;
 
 /** What both staff kinds share: HQ checks them, and the directory's refusals become the approval module's. */
@@ -24,14 +25,22 @@ abstract class StaffApprovalHandler implements ApprovalHandler {
             applyToDirectory(request, checker);
         } catch (StaffAccountsUnavailableException e) {
             throw new ApprovalUnavailableException(KEYCLOAK_UNAVAILABLE, e);
-        } catch (StaffMemberChangedException | StaffMemberNotFoundException | DuplicateStaffMemberException
-                | InvalidStaffMemberException e) {
-            throw new ApprovalConflictException(e.getMessage());
+        } catch (StaffMemberChangedException | StaffMemberNotFoundException e) {
+            throw new ApprovalConflictException("RECORD_CHANGED", e.getMessage());
+        } catch (InvalidStaffMemberException e) {
+            throw new ApprovalConflictException("NO_LONGER_VALID", e.getMessage());
+        } catch (DuplicateStaffMemberException e) {
+            throw taken(e);
         } catch (DuplicateKeyException e) {
             // A concurrent change took the username or email between the directory's check and its write.
             var field = StaffErrorHandler.duplicateField(e).orElseThrow(() -> e);
-            throw new ApprovalConflictException(new DuplicateStaffMemberException(field).getMessage());
+            throw taken(new DuplicateStaffMemberException(field));
         }
+    }
+
+    /** {@code USERNAME_TAKEN} or {@code EMAIL_TAKEN}. */
+    private static ApprovalConflictException taken(DuplicateStaffMemberException e) {
+        return new ApprovalConflictException(e.field().toUpperCase(Locale.ROOT) + "_TAKEN", e.getMessage());
     }
 
     abstract void applyToDirectory(ApprovalRequest request, StaffUser checker);
