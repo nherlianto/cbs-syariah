@@ -1,6 +1,6 @@
 package id.cbs.syariah.audit;
 
-import id.cbs.syariah.eod.BusinessDates;
+import id.cbs.syariah.businessdate.BusinessDates;
 import id.cbs.syariah.security.StaffUser;
 import java.time.Clock;
 import java.util.Objects;

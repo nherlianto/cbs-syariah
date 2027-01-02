@@ -1,4 +1,4 @@
-package id.cbs.syariah.eod;
+package id.cbs.syariah.businessdate;
 
 import static id.cbs.syariah.security.TestStaff.callAs;
 import static id.cbs.syariah.security.TestStaff.callAsPlatformOperator;

@@ -1,7 +1,7 @@
 package id.cbs.syariah.ledger;
 
 import id.cbs.syariah.branch.Branches;
-import id.cbs.syariah.eod.BusinessDates;
+import id.cbs.syariah.businessdate.BusinessDates;
 import id.cbs.syariah.security.CurrentStaff;
 import id.cbs.syariah.security.CurrentTenant;
 import java.time.Clock;

@@ -1,7 +1,7 @@
 package id.cbs.syariah.ledger;
 
 import id.cbs.syariah.audit.AuditableAction;
-import id.cbs.syariah.eod.BusinessDates;
+import id.cbs.syariah.businessdate.BusinessDates;
 import id.cbs.syariah.security.CurrentTenant;
 import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
