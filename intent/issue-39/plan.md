@@ -149,3 +149,4 @@ Tenant isolation is proved in the backend tests of R19. No golden, jqwik or EOD 
 - After a logout for inactivity, Keycloak sends the browser back with `?keluar=tidak-aktif`, so that the login screen can say why.
 - After a decision, the request leaves the list on screen without another listing (R25).
 - Steps 2 to 7 are one commit, because the menu, the screens and their tests depend on each other.
+- Choosing a menu item again starts its screen again: an open request goes back to the list, and the registration form empties, after asking when something in it is unsent. The browser run showed that the menu did nothing there.

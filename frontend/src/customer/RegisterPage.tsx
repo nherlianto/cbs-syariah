@@ -1,10 +1,16 @@
 import { Alert, Button, Typography } from 'antd'
 import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router'
 import { useCorrection } from '../approval/correction.ts'
 import { CustomerEditor } from './CustomerEditor.tsx'
 
-/** Registers a customer, from an empty form or from a registration that was not approved. */
+/** Registers a customer. Choosing the menu again starts a new, empty form. */
 export function RegisterPage() {
+  return <Registration key={useLocation().key} />
+}
+
+/** From an empty form, or from a registration that was not approved. */
+function Registration() {
   const { correction, correct } = useCorrection()
   const [start, setStart] = useState({ key: 0, correction })
   // Used once: coming back to this screen later starts with an empty form.

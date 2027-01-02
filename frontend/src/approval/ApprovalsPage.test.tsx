@@ -57,6 +57,14 @@ describe('the lists', () => {
     expect(api.to(LIST)[2].query.get('status')).toBe('REJECTED')
   })
 
+  test('come back when the menu is chosen while a request is open', async () => {
+    const api = await inbox('SUPERVISOR', [approval()])
+    await openRequest()
+    await userEvent.click(screen.getByRole('link', { name: 'Persetujuan' }))
+    expect(await screen.findByRole('button', { name: 'Buka permintaan 41' })).toBeVisible()
+    expect(api.to(LIST)).toHaveLength(2)
+  })
+
   test('have pages', async () => {
     const api = await open('/approvals', staff(['HQ']), { [LIST]: { body: page([approval()], 21) } })
     await userEvent.click(await screen.findByRole('button', { name: 'Halaman 2' }))

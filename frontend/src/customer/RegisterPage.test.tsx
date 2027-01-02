@@ -192,6 +192,23 @@ describe('after sending', () => {
     expect(screen.getByLabelText('NIK')).toHaveValue('')
   })
 
+  test('choosing the menu again after sending starts an empty form', async () => {
+    await form({ [REGISTER]: accepted })
+    await fillRequired()
+    await send()
+    await sent()
+    await userEvent.click(screen.getByRole('link', { name: 'Daftarkan nasabah' }))
+    expect(await screen.findByLabelText('NIK')).toHaveValue('')
+  })
+
+  test('choosing the menu again asks before it empties an unsent form', async () => {
+    await form()
+    await userEvent.type(screen.getByLabelText('Nama lengkap'), 'Nasabah Uji')
+    await userEvent.click(screen.getByRole('link', { name: 'Daftarkan nasabah' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Tetap di sini' }))
+    expect(screen.getByLabelText('Nama lengkap')).toHaveValue('Nasabah Uji')
+  })
+
   test('two quick clicks send once', async () => {
     let answer: (value: typeof accepted) => void = () => {}
     const api = await form({ [REGISTER]: () => new Promise<typeof accepted>((resolve) => (answer = resolve)) })

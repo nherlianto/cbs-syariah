@@ -4,7 +4,7 @@ import { useBlocker } from 'react-router'
 
 /** Asks before unsent data is left behind, whether through a link, the browser's buttons or a reload. */
 export function LeaveGuard({ unsent }: { unsent: boolean }) {
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => unsent && currentLocation.pathname !== nextLocation.pathname)
+  const blocker = useBlocker(unsent)
 
   useEffect(() => {
     if (!unsent) return

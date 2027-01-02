@@ -1,6 +1,6 @@
 import { Alert, Button, Empty, Flex, Select, Table, Tabs, Tag, Typography } from 'antd'
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 import { useApi } from '../api/client.ts'
 import { messageFor } from '../api/messages.ts'
 import { checksRequests, useStaff } from '../auth/useStaff.ts'
@@ -15,6 +15,7 @@ const PAGE_SIZE = 20
 export function ApprovalsPage() {
   const staff = useStaff()
   const [params, setParams] = useSearchParams()
+  const { key } = useLocation()
   const asked = params.get('list')
   const list: List = asked === 'TO_CHECK' || asked === 'MADE_BY_ME' ? asked : checksRequests(staff) ? 'TO_CHECK' : 'MADE_BY_ME'
 
@@ -23,13 +24,14 @@ export function ApprovalsPage() {
       <Typography.Title level={3}>Persetujuan</Typography.Title>
       <Tabs
         activeKey={list}
-        onChange={(key) => setParams({ list: key }, { replace: true })}
+        onChange={(next) => setParams({ list: next }, { replace: true })}
         items={[
           { key: 'TO_CHECK', label: 'Perlu saya periksa' },
           { key: 'MADE_BY_ME', label: 'Permintaan saya' },
         ]}
       />
-      <Inbox key={list} list={list} />
+      {/* A new visit starts at the list again, also when the menu is chosen while a request is open. */}
+      <Inbox key={key} list={list} />
     </>
   )
 }
