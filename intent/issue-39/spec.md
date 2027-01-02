@@ -2,7 +2,7 @@
 
 From: intent.md (issue #39).
 
-The requirements assume the recommended option of each area of concern at the end. "The form" is the customer form. "The inbox" is the list of Approval Requests.
+The requirements follow the decisions recorded under Areas of concern. "The form" is the customer form. "The inbox" is the list of Approval Requests.
 
 ## Requirements
 
@@ -137,7 +137,7 @@ C2. **Changing a customer, and correcting a rejected registration.** The first s
 - Option B: only the three agreed screens. The review is smaller, and these follow in their own issue.
 
 Owner: product
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C3. **A computer left unattended.** These are the first screens with customer data on them. Keycloak ends a session after 15 idle minutes, but the back office renews its login in the background, so an open tab can stay logged in for up to 10 hours with nobody there.
 - Option A (recommended): log out after 15 minutes without activity (R27), the idle time already set in Keycloak. A form being filled in is lost, after a one-minute warning.
