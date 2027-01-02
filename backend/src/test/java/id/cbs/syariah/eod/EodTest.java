@@ -15,7 +15,9 @@ import id.cbs.syariah.ledger.Ledger;
 import id.cbs.syariah.ledger.LedgerTestData;
 import id.cbs.syariah.ledger.Posting;
 import id.cbs.syariah.ledger.PostingAmount;
+import id.cbs.syariah.ledger.ReversedJournal;
 import id.cbs.syariah.ledger.Side;
+import id.cbs.syariah.ledger.SubledgerReversal;
 import id.cbs.syariah.ledger.SubledgerTotals;
 import id.cbs.syariah.ledger.TransactionType;
 import id.cbs.syariah.security.CurrentTenant;
@@ -51,6 +53,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -71,9 +75,13 @@ abstract class EodTest {
     static final StaffTokens TOKENS = new StaffTokens();
 
     /** Tabungan wadiah as its own module would keep it: what each tenant's accounts hold, by home branch. */
-    static class Wadiah implements SubledgerTotals {
+    static class Wadiah implements SubledgerTotals, SubledgerReversal {
+
+        record Movement(String branch, Money amount) {}
 
         final Map<String, Map<String, Money>> balances = new ConcurrentHashMap<>();
+        /** What each journal added, by tenant and journal number. */
+        final Map<String, Movement> movements = new ConcurrentHashMap<>();
         final Map<String, Runnable> whenAsked = new ConcurrentHashMap<>();
         private final CurrentTenant currentTenant;
 
@@ -92,6 +100,26 @@ abstract class EodTest {
             whenAsked.getOrDefault(tenant, () -> {}).run();
             return balances.getOrDefault(tenant, Map.of()).entrySet().stream()
                     .map(e -> new BranchTotal(e.getKey(), Side.CREDIT, e.getValue())).toList();
+        }
+
+        @Override
+        public String name() {
+            return product();
+        }
+
+        /** Takes effect with the commit, as rows of its own would. */
+        @Override
+        public void undo(ReversedJournal journal) {
+            var tenant = currentTenant.require();
+            var movement = movements.get(tenant + journal.number());
+            if (movement != null) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        add(tenant, movement.branch(), movement.amount().negate());
+                    }
+                });
+            }
         }
 
         void add(String tenant, String branch, Money amount) {
@@ -148,6 +176,7 @@ abstract class EodTest {
         // No run may outlive its test: it would write into the next one's data.
         await().atMost(Duration.ofSeconds(20)).until(() -> locks() == 0);
         wadiah.balances.clear();
+        wadiah.movements.clear();
         owner.execute("truncate audit_record");
         owner.execute("delete from approval_request where tenant_id in (?, ?)", A, B);
         LedgerTestData.reset(A, B);
@@ -181,6 +210,14 @@ abstract class EodTest {
 
     long asked(String tenant, LocalDate businessDate, LocalDate next) throws Exception {
         var body = ask(hq1(tenant), businessDate, next).andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(body, "$.approvalRequestId")).longValue();
+    }
+
+    /** HQ asks for the journal to be reversed; returns the Approval Request's id. */
+    long askedToReverse(String tenant, long number) throws Exception {
+        var body = mvc.perform(post("/api/journals/{number}/reversals", number).header("Authorization", bearer(hq1(tenant)))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"reason\": \"Salah catat\"}"))
+                .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(body, "$.approvalRequestId")).longValue();
     }
 
@@ -229,9 +266,11 @@ abstract class EodTest {
     }
 
     /** A cash deposit as the tabungan module would make it: account balance and journal, or neither. */
-    void deposit(String tenant, String key, String branch, String rupiah) {
-        callAs(teller(tenant), () -> tx.execute(s -> ledger.post(posting(key, branch, rupiah))));
+    long deposit(String tenant, String key, String branch, String rupiah) {
+        long number = callAs(teller(tenant), () -> tx.execute(s -> ledger.post(posting(key, branch, rupiah)))).number();
         wadiah.add(tenant, branch, Money.of(rupiah));
+        wadiah.movements.put(tenant + number, new Wadiah.Movement(branch, Money.of(rupiah)));
+        return number;
     }
 
     static Posting posting(String key, String branch, String rupiah) {

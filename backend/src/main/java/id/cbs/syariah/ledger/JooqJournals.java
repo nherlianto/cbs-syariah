@@ -92,6 +92,27 @@ class JooqJournals {
                 .fetchSingle(LAST_NUMBER);
     }
 
+    /**
+     * Posts journal {@code number} as the reversal of {@code original}: a copy of its rows, with each line on the
+     * opposite side. The caller holds the counter, whose last number is the one before.
+     */
+    void insertReversal(long number, long original, LocalDate businessDate, Instant postedAt, String postedBy) {
+        dsl.update(JOURNAL_COUNTER)
+                .set(LAST_NUMBER, number)
+                .where(TENANT_ID.eq(field("current_tenant_id()", String.class)))
+                .execute();
+        dsl.execute("insert into journal (number, business_date, posted_at, transaction_type, product, template_version,"
+                + " idempotency_key, reference, posted_by, posted_by_kind, line_count, reverses)"
+                + " select ?, cast(? as date), cast(? as timestamptz), transaction_type, product, template_version, ?, reference, ?, 'STAFF', line_count, number"
+                + " from journal where number = ?", number, businessDate, OffsetDateTime.ofInstant(postedAt, ZoneOffset.UTC),
+                Posting.REVERSAL_KEY_PREFIX + original, postedBy, original);
+        // One statement, as in insert(), so the database compares the whole journal with its original once.
+        dsl.execute("insert into journal_line (journal_number, line_number, role, gl_account_code, branch_code, side, amount,"
+                + " added_by_ledger)"
+                + " select ?, line_number, role, gl_account_code, branch_code, case side when 'DEBIT' then 'CREDIT' else 'DEBIT' end,"
+                + " amount, added_by_ledger from journal_line where journal_number = ?", number, original);
+    }
+
     /** Advances the counter to the journal's number and inserts the journal, then all its lines in one statement. */
     void insert(NewJournal journal) {
         dsl.update(JOURNAL_COUNTER)

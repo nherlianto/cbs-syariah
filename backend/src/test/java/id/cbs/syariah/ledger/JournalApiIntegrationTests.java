@@ -427,6 +427,36 @@ class JournalApiIntegrationTests {
                 .containsExactly(tuple("JOURNAL_LISTED", null), tuple("JOURNAL_VIEW_NOT_FOUND", "1"));
     }
 
+    // Reversals (issue #20, R14)
+
+    @Autowired
+    Reversals reversals;
+
+    @Test
+    void aJournalAndItsReversalShowEachOther() throws Exception {
+        postThreeJournals();
+        var hq = staff(TENANT_A, "ujja.hq", "001", StaffRole.HQ);
+        callAs(hq, () -> tx.execute(s -> reversals.reverse(2, "ujja.hq")));
+
+        list(HQ)
+                .andExpect(jsonPath("$.content[*].number").value(contains(4, 3, 2, 1)))
+                .andExpect(jsonPath("$.content[*].reverses").value(contains(2, null, null, null)))
+                .andExpect(jsonPath("$.content[*].reversedBy").value(contains(null, null, 4, null)));
+        list(HQ, "reference", "TAB/002").andExpect(jsonPath("$.content[*].number").value(contains(4, 2)));
+        mvc.perform(get("/api/journals/{number}", 2).header("Authorization", HQ))
+                .andExpect(jsonPath("$.reversedBy").value(4)).andExpect(jsonPath("$.reverses").isEmpty());
+
+        // Branch 002 sees both journals, with its own lines only; branch 003 sees neither.
+        mvc.perform(get("/api/journals/{number}", 4).header("Authorization", TELLER_002))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reverses").value(2)).andExpect(jsonPath("$.reversedBy").isEmpty())
+                .andExpect(jsonPath("$.lines[*].branchCode").value(contains("002", "002")))
+                .andExpect(jsonPath("$.lines[*].side").value(contains("CREDIT", "DEBIT")));
+        mvc.perform(get("/api/journals/{number}", 2).header("Authorization", TELLER_002))
+                .andExpect(jsonPath("$.reversedBy").value(4)).andExpect(jsonPath("$.lines.length()").value(2));
+        mvc.perform(get("/api/journals/{number}", 4).header("Authorization", SUPERVISOR_003)).andExpect(status().isNotFound());
+    }
+
     // Read only
 
     @Test

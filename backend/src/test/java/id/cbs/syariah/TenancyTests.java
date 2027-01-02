@@ -202,7 +202,7 @@ class TenancyTests {
                 "business_date_pkey", "branch_pkey", "staff_member_pkey",
                 "staff_member_username_key", "staff_member_email_key", "audit_record_pkey",
                 "gl_account_pkey", "gl_account_purpose_key", "journal_template_pkey", "journal_template_effective_key",
-                "journal_template_line_pkey", "journal_counter_pkey", "journal_pkey", "journal_idempotency_key",
+                "journal_template_line_pkey", "journal_counter_pkey", "journal_pkey", "journal_idempotency_key", "journal_reverses_key",
                 "journal_line_pkey", "approval_request_pkey", "approval_request_pending_key", "approval_setting_pkey");
     }
 

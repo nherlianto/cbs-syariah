@@ -44,6 +44,10 @@ class JooqJournalQueries {
     private static final Field<String> J_POSTED_BY = field(name("j", "posted_by"), String.class);
     private static final Field<String> J_POSTED_BY_KIND = field(name("j", "posted_by_kind"), String.class);
 
+    private static final Field<Long> J_REVERSES = field(name("j", "reverses"), Long.class);
+    private static final Field<Long> J_REVERSED_BY = field("(select r.number from journal r"
+            + " where r.tenant_id = j.tenant_id and r.reverses = j.number)", Long.class).as("reversed_by");
+
     private static final Field<String> L_TENANT_ID = field(name("l", "tenant_id"), String.class);
     private static final Field<Long> L_JOURNAL_NUMBER = field(name("l", "journal_number"), Long.class);
     private static final Field<Integer> L_LINE_NUMBER = field(name("l", "line_number"), Integer.class);
@@ -88,7 +92,7 @@ class JooqJournalQueries {
 
         long total = dsl.fetchCount(dsl.select(J_NUMBER).from(J).where(condition));
         var journals = dsl.select(J_NUMBER, J_BUSINESS_DATE, J_POSTED_AT, J_TRANSACTION_TYPE, J_PRODUCT, J_TEMPLATE_VERSION,
-                        J_REFERENCE, J_POSTED_BY, J_POSTED_BY_KIND)
+                        J_REFERENCE, J_POSTED_BY, J_POSTED_BY_KIND, J_REVERSES, J_REVERSED_BY)
                 .from(J)
                 .where(condition)
                 .orderBy(J_NUMBER.desc())
@@ -113,7 +117,7 @@ class JooqJournalQueries {
             return Optional.empty();
         }
         return dsl.select(J_NUMBER, J_BUSINESS_DATE, J_POSTED_AT, J_TRANSACTION_TYPE, J_PRODUCT, J_TEMPLATE_VERSION,
-                        J_REFERENCE, J_POSTED_BY, J_POSTED_BY_KIND)
+                        J_REFERENCE, J_POSTED_BY, J_POSTED_BY_KIND, J_REVERSES, J_REVERSED_BY)
                 .from(J)
                 .where(J_NUMBER.eq(number))
                 .fetchOptional(JooqJournalQueries::toJournal)
@@ -145,6 +149,6 @@ class JooqJournalQueries {
     private static JournalView toJournal(Record r) {
         return new JournalView(r.get(J_NUMBER), r.get(J_BUSINESS_DATE), r.get(J_POSTED_AT).toInstant(), r.get(J_TRANSACTION_TYPE),
                 r.get(J_PRODUCT), r.get(J_TEMPLATE_VERSION), r.get(J_REFERENCE), r.get(J_POSTED_BY),
-                r.get(J_POSTED_BY_KIND), List.of());
+                r.get(J_POSTED_BY_KIND), r.get(J_REVERSES), r.get(J_REVERSED_BY), List.of());
     }
 }
