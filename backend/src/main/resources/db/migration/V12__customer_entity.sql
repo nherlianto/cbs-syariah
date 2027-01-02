@@ -103,7 +103,7 @@ create table customer_entity_owner (
     constraint customer_entity_owner_pkey primary key (tenant_id, cif_number, sequence),
     constraint customer_entity_owner_entity_fkey foreign key (tenant_id, cif_number)
         references customer_entity (tenant_id, cif_number),
-    constraint customer_entity_owner_once_key unique (tenant_id, cif_number, type, identity_number)
+    constraint customer_entity_owner_once_key unique (tenant_id, cif_number, identity_number)
 );
 
 -- The people behind an entity. One person can be management, representative and beneficial owner at once;

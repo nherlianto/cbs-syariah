@@ -197,7 +197,7 @@ describe('differences', () => {
     expect(entityDifferences(company(), changed).map(({ label, before, after }) => [label, before, after])).toEqual([
       ['Bentuk badan usaha', 'PT', 'CV'],
       ['NIB', 'Nomor NIB-1, tanggal 1 Januari 2011', 'Nomor NIB-1, tanggal 2 Januari 2011'],
-      ['Izin gudang', 'Nomor IZIN-2, tanggal 2 Februari 2012', '—'],
+      ['Izin lain', 'Izin gudang, nomor IZIN-2, tanggal 2 Februari 2012', '—'],
       ['Alamat (tempat usaha)', 'Jalan Gudang 2', 'Jalan Baru 9'],
       ['Orang', 'Direktur Uji, NIK 0001010203857001, 60,00%', 'Direktur Uji, NIK 0001010203857001, 100,00%'],
       ['Orang', 'Komisaris Uji, NIK 0001010203857002, 15,50%', '—'],
@@ -207,6 +207,21 @@ describe('differences', () => {
       ['Orang Baru (pengurus)', '—', 'Ditambahkan'],
       ['Komisaris Uji (pengurus)', 'Tercatat', 'Dihapus'],
     ])
+  })
+
+  test.each<[string, (entity: ReturnType<typeof company>) => void]>([
+    ['the description of a licence', (e) => void (e.licences[1].typeOther = 'Izin parkir')],
+    ['the date of a licence', (e) => void (e.licences[1].issuedOn = '2012-02-03')],
+    ['the number of a licence', (e) => void (e.licences[1].number = 'IZIN-9')],
+    ['the type of a licence', (e) => void (e.licences[1].type = 'NIB')],
+    ['the name of an owner', (e) => void (e.owners[2].name = 'Induk Lain')],
+    ['the type of an owner', (e) => void (e.owners[2].type = 'PERSON')],
+    ['the number of an owner', (e) => void (e.owners[2].identityNumber = '0000000000000008')],
+    ['the percentage of an owner', (e) => void (e.owners[2].percentage = '24.49')],
+  ])('%s alone is a difference', (_, edit) => {
+    const changed = structuredClone(company())
+    edit(changed)
+    expect(entityDifferences(company(), changed)).not.toEqual([])
   })
 
   test('a value without a label is shown under its own name, wherever it is', () => {

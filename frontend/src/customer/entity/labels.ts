@@ -178,8 +178,9 @@ const licenceLines = (licences: Values[]) =>
     licences,
     (l) => `${text(l.type)}:${text(l.number)}`,
     (l) => ({
-      label: l.type === 'OTHER' ? text(l.typeOther) : (LICENCE_TYPES[l.type as keyof typeof LICENCE_TYPES] ?? text(l.type)),
-      text: `Nomor ${text(l.number)}, tanggal ${typeof l.issuedOn === 'string' ? formatDate(l.issuedOn) : rawText(l.issuedOn)}`,
+      label: LICENCE_TYPES[l.type as keyof typeof LICENCE_TYPES] ?? text(l.type),
+      // Only the text is compared, so all that can change has to be in it.
+      text: `${l.typeOther ? `${text(l.typeOther)}, nomor` : 'Nomor'} ${text(l.number)}, tanggal ${typeof l.issuedOn === 'string' ? formatDate(l.issuedOn) : rawText(l.issuedOn)}`,
     }),
     Object.keys(LICENCE_FIELDS),
   )

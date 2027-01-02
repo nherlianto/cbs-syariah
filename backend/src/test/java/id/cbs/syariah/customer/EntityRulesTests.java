@@ -203,11 +203,12 @@ class EntityRulesTests {
         assertThat(violations("owners", owners, "people[1].beneficialOwner", beneficialOwner())).isEmpty();
     }
 
-    /** Two small shares would hide that the commissioner owns 40%. */
-    @Test
-    void anOwnerIsListedOnce() {
+    /** Two small shares would hide that the commissioner owns 40%, whatever type the second has. */
+    @ParameterizedTest
+    @ValueSource(strings = {"PERSON", "ENTITY"})
+    void anOwnerIsListedOnce(String type) {
         expect(violations("owners", List.of(owner("PERSON", DIRECTOR, "60"), owner("PERSON", COMMISSIONER, "20"),
-                owner("PERSON", COMMISSIONER, "20"))), "owners[2].identityNumber");
+                owner(type, COMMISSIONER, "20"))), "owners[2].identityNumber");
     }
 
     @Test

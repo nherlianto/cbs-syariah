@@ -131,6 +131,21 @@ describe('the form', () => {
     expect(asked('Keterangan sumber dana')).toBe(true)
   })
 
+  test.each<[string, () => unknown, RegExp]>([
+    ['the date of an amendment with a number', () => fill('Nomor akta perubahan terakhir', 'AKTA-9'), /^Wajib diisi jika nomornya diisi/],
+    ['the number of an amendment with a date', () => fill('Tanggal akta perubahan terakhir', '01/01/2015'), /^Wajib diisi jika tanggalnya diisi/],
+    ['how someone controls it', () => choose('Dasar sebagai pemilik manfaat', 'Pengendalian atau manfaat tanpa kepemilikan', person(1)), /^Wajib diisi untuk pengendalian/],
+    ['the name of an employer with a phone number', () => fill('Telepon tempat kerja', '0210000000', person(1)), /^Wajib diisi jika alamat atau telepon/],
+  ])('%s is needed', async (_, give, text) => {
+    const bare = director({ beneficialOwner: { ...director().beneficialOwner!, basis: 'OWNERSHIP', description: null, employer: null } })
+    const api = await filled(accepted, { amendmentNumber: null, amendmentDate: null, people: [bare] })
+    await give()
+    await send()
+    await shows(text)
+    expect(document.querySelectorAll('.ant-form-item-explain-error')).toHaveLength(1)
+    expect(api.to(REGISTER)).toHaveLength(0)
+  })
+
   test('owners are asked for only where the legal form has them', async () => {
     await form()
     const asked = () => [screen.queryByText('Pemilik lain') !== null, screen.queryByLabelText('Persentase kepemilikan') !== null]

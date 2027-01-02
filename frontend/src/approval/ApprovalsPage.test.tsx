@@ -240,7 +240,7 @@ describe('a request about an entity', () => {
     await openRequest()
     const shown = document.querySelector('main')!.textContent
     for (const text of [
-      '0000000000000001', 'AHU-UJI-1', 'Nomor IZIN-2, tanggal 2 Februari 2012', 'Induk Uji, NPWP 0000000000000009, 24,50%',
+      '0000000000000001', 'AHU-UJI-1', 'Izin gudang, nomor IZIN-2, tanggal 2 Februari 2012', 'Induk Uji, NPWP 0000000000000009, 24,50%',
       'Direktur Uji (pengurus, wakil, pemilik manfaat)', 'KUASA-1', 'Rp120.000.000,50', 'Komisaris Uji (pengurus)',
     ]) {
       expect(shown).toContain(text)

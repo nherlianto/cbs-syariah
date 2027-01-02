@@ -156,7 +156,7 @@ describe('a record', () => {
     const shown = document.querySelector('main')!.textContent
     for (const text of [
       'CIF 0000000001', 'Kantor cabang asal002', '0000000000000001', 'Kota Pendirian', '4 Mei 2010', 'AKTA-12', '3 Mei 2010', 'AKTA-34',
-      '7 Juni 2015', 'AHU-UJI-1', 'NIBNomor NIB-1, tanggal 1 Januari 2011', 'Izin gudangNomor IZIN-2, tanggal 2 Februari 2012',
+      '7 Juni 2015', 'AHU-UJI-1', 'NIBNomor NIB-1, tanggal 1 Januari 2011', 'Izin lainIzin gudang, nomor IZIN-2, tanggal 2 Februari 2012',
       'Perdagangan', 'Menjual bahan pokok', 'Jalan Usaha 1', 'Jalan Gudang 2', '0210000000', 'usaha@contoh.test', 'Sewa gedung',
       'Gaji karyawan', 'Direktur Uji, NIK 0001010203857001, 60,00%', 'Komisaris Uji, NIK 0001010203857002, 15,50%',
       'Badan usahaInduk Uji, NPWP 0000000000000009, 24,50%', '1 Januari 2020', 'Rendah', 'Usaha lama',

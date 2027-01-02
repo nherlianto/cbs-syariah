@@ -75,7 +75,7 @@ Backend paths are under `backend/src/main/java/id/cbs/syariah/customer/`, screen
 Found while building, and not in the sections above:
 
 - **No update on the lists.** The application role may select, insert and delete on `_licence`, `_owner` and `_person`, and not update, which is less than the spec allows. An approved change replaces them.
-- **Rules added.** An owner is listed once, because two small shares would hide a large one. Dates lie between 1800 and the business date. A name and a licence number hold a letter or a digit, because duplicates are found by those alone.
+- **Rules added.** An owner's number is listed once, whatever their type, because two small shares would hide a large one. Dates lie between 1800 and the business date. A name and a licence number hold a letter or a digit, because duplicates are found by those alone.
 - **A share is typed with the person.** In the form, someone among the people gets their percentage there, so that they are not typed again as an owner (R25). "Pemilik lain" holds the other owners. What is sent still has one list of owners.
 - **Rules about several people stay on the server.** The form checks each field. The total, the 25% rule and the three roles are refused by the server and marked at the field or the list.
 - **Two columns.** Search shows NIK and NPWP in separate columns, so the existing tests keep their headers.

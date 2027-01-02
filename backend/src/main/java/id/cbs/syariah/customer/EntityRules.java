@@ -71,8 +71,8 @@ final class EntityRules {
         var seen = new HashSet<String>();
         for (int i = 0; i < data.owners().size(); i++) {
             var owner = data.owners().get(i);
-            // Two small shares of one owner would hide a large one.
-            if (!seen.add(owner.type() + owner.identityNumber())) {
+            // Two small shares of one owner would hide a large one, also when one of them is listed as another type.
+            if (!seen.add(owner.identityNumber())) {
                 errors.put("owners[" + i + "].identityNumber", "is listed twice");
             } else if (isPersonWithEnough(owner) && !beneficialOwners.contains(owner.identityNumber())) {
                 errors.put("owners[" + i + "].percentage", "is more than 25%, so this person must be a beneficial owner");

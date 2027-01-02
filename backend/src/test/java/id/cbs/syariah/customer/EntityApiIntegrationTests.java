@@ -8,6 +8,7 @@ import static id.cbs.syariah.customer.EntityTestData.DIRECTOR;
 import static id.cbs.syariah.customer.EntityTestData.at;
 import static id.cbs.syariah.customer.EntityTestData.body;
 import static id.cbs.syariah.customer.EntityTestData.changing;
+import static id.cbs.syariah.customer.EntityTestData.commissioner;
 import static id.cbs.syariah.customer.EntityTestData.director;
 import static id.cbs.syariah.customer.EntityTestData.entity;
 import static id.cbs.syariah.customer.EntityTestData.licence;
@@ -145,6 +146,27 @@ class EntityApiIntegrationTests extends EntityApiTest {
                 .andExpect(jsonPath("$.errors").value(hasKey("entity." + field)));
     }
 
+    /** The greatest number of items is kept, and one more is refused. */
+    @ParameterizedTest
+    @CsvSource({"licences, 20", "owners, 100", "people, 50"})
+    void aListHasAGreatestLength(String field, int greatest) throws Exception {
+        registerEntity(TELLER, body(at(entity(1), field, items(field, greatest + 1)))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors").value(hasKey("entity." + field)));
+
+        registeredEntity(at(entity(1), field, items(field, greatest)));
+        view(TELLER, FIRST).andExpect(jsonPath("$.entity." + field + ".length()").value(greatest));
+    }
+
+    /** Valid items; the first two people and owners are those of every entity. */
+    private static List<Map<String, Object>> items(String field, int count) {
+        return java.util.stream.IntStream.range(0, count).mapToObj(i -> switch (field) {
+            case "licences" -> licence("IZIN-" + i);
+            case "owners" -> i == 0 ? owner("PERSON", DIRECTOR, "50.00")
+                    : owner("PERSON", "%016d".formatted(i), i < 51 ? "0.99" : "0.01");
+            default -> i == 0 ? director() : at(commissioner(), "nik", "%016d".formatted(i));
+        }).toList();
+    }
+
     /** Each bad value holds RAHASIA or 98765, so that any trace of it can be found. */
     @ParameterizedTest
     @CsvSource({
@@ -173,13 +195,15 @@ class EntityApiIntegrationTests extends EntityApiTest {
     @CsvSource({"name, 200", "establishedIn, 100", "deedNumber, 100", "amendmentNumber, 100", "registrationNumber, 100", "lineOfBusiness, 100",
         "activities, 1000", "sourceOfFundsOther, 100", "purposeOther, 100", "riskReason, 500", "licences[0].typeOther, 100",
         "licences[0].number, 100", "owners[0].name, 200", "people[1].fullName, 200", "people[1].management.position, 100",
-        "people[0].beneficialOwner.description, 500", "people[0].beneficialOwner.alias, 200", "people[0].beneficialOwner.birthPlace, 100",
+        "people[0].representative.powerNumber, 100", "people[0].beneficialOwner.description, 500", "people[0].beneficialOwner.alias, 200", "people[0].beneficialOwner.birthPlace, 100",
         "people[0].beneficialOwner.occupation, 100", "people[0].beneficialOwner.sourceOfFundsOther, 100"})
     void textOfTheGreatestLengthIsKeptAndLongerTextIsRefused(String field, int length) throws Exception {
-        registeredEntity(at(entity(1), field, "a".repeat(length)));
+        var byPower = changing(entity(1), "people[0].representative.basis", "POWER_OF_ATTORNEY",
+                "people[0].representative.powerNumber", "KUASA-1", "people[0].representative.powerDate", "2019-01-01");
+        registeredEntity(at(byPower, field, "a".repeat(length)));
         view(TELLER, FIRST).andExpect(jsonPath("$.entity." + field).value("a".repeat(length)));
 
-        registerEntity(TELLER, body(at(entity(2), field, "a".repeat(length + 1)))).andExpect(status().isBadRequest())
+        registerEntity(TELLER, body(at(changing(byPower, "name", "Usaha Uji 2", "npwp", npwp(2)), field, "a".repeat(length + 1)))).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors").value(hasKey("entity." + field)));
     }
 
@@ -237,6 +261,19 @@ class EntityApiIntegrationTests extends EntityApiTest {
         assertThat(approvedAtOnce(first, second)).containsExactlyInAnyOrder(200, 409);
 
         assertThat(owner.fetchValue("select count(*) from customer_entity where npwp = ?", npwp(9))).isEqualTo(1L);
+        // The other one is unchanged, and is refused for the NPWP and nothing else.
+        long refused = "PENDING".equals(requestStatus(first)) ? first : second;
+        act(SUPERVISOR, refused, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NPWP_TAKEN"));
+    }
+
+    @Test
+    void ofTwoPossibleDuplicatesApprovedAtOnceOneApplies() throws Exception {
+        long first = id(registerEntity(TELLER, body(entity(1))));
+        long second = id(registerEntity(TELLER, body(at(entity(2), "name", "Usaha Uji 1"))));
+
+        assertThat(approvedAtOnce(first, second)).containsExactlyInAnyOrder(200, 409);
+
+        assertThat(customers("ujia")).isOne();
     }
 
     @Test
@@ -298,11 +335,34 @@ class EntityApiIntegrationTests extends EntityApiTest {
         act(SUPERVISOR, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POSSIBLE_DUPLICATE"));
     }
 
+    @Test
+    void approvingIs409WhenAnotherPossibleDuplicateAppearedThanTheOneNamed() throws Exception {
+        registeredEntity(entity(1));
+        long id = id(registerEntity(TELLER, body(changing(entity(3), "name", "Usaha Uji 1"), FIRST)));
+        registeredEntity(at(entity(2), "licences[0].number", "IZIN-3"));
+
+        act(SUPERVISOR, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POSSIBLE_DUPLICATE"));
+        assertThat(requestStatus(id)).isEqualTo("PENDING");
+        assertThat(customers("ujia")).isEqualTo(2);
+    }
+
+    @Test
+    void approvingAChangeIs409WhenAPossibleDuplicateAppearedSince() throws Exception {
+        registeredEntity(entity(1));
+        long id = id(changeEntity(TELLER, FIRST, body(at(entity(1), "name", "Usaha Uji 2"))));
+        registeredEntity(entity(2));
+
+        act(SUPERVISOR, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POSSIBLE_DUPLICATE"));
+        assertThat(requestStatus(id)).isEqualTo("PENDING");
+        assertThat(column("full_name", FIRST)).isEqualTo("Usaha Uji 1");
+    }
+
     // R17: changing
 
     @Test
     void aChangeAppliesOnlyOnceApproved() throws Exception {
         registeredEntity(entity(1));
+        registeredEntity(entity(2));
         var changed = changing(entity(1), "legalForm", "CV", "phone", "0210000009", "licences", List.of(licence("B"), licence("A")),
                 "owners", List.of(owner("PERSON", DIRECTOR, "100.00")), "people", List.of(director()));
         long id = id(changeEntity(TELLER, FIRST, body(changed)));
@@ -312,6 +372,9 @@ class EntityApiIntegrationTests extends EntityApiTest {
 
         var answer = view(TELLER, FIRST).andReturn().getResponse().getContentAsString();
         assertThat((Map<?, ?>) JsonPath.read(answer, "$.entity")).isEqualTo(changed);
+        // Another entity keeps all it had.
+        var other = view(TELLER, SECOND).andReturn().getResponse().getContentAsString();
+        assertThat((Map<?, ?>) JsonPath.read(other, "$.entity")).isEqualTo(entity(2));
         // R19: the person who is gone stays in the audit log.
         assertThat(owner.fetchSingle("select before->'people'->1->>'nik', after->'people'->1, username, approval_request_id from audit_record"
                 + " where action = 'CUSTOMER_UPDATED'").intoList()).containsExactly(COMMISSIONER, null, "ujia.spv1", id);
@@ -340,10 +403,15 @@ class EntityApiIntegrationTests extends EntityApiTest {
 
     @Test
     void approvingIs409WhenTheDataIsNotValidAnyMore() throws Exception {
-        long id = id(registerEntity(TELLER, body(at(entity(1), "ownersStatedOn", "2020-01-02"))));
+        registeredEntity(entity(1));
+        long change = id(changeEntity(TELLER, FIRST, body(at(entity(1), "ownersStatedOn", "2020-01-02"))));
+        long registration = id(registerEntity(TELLER, body(at(entity(2), "ownersStatedOn", "2020-01-02"))));
         owner.execute("update business_date set business_date = date '2020-01-01' where tenant_id = 'ujia'");
 
-        act(SUPERVISOR, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NO_LONGER_VALID"));
+        for (long id : List.of(registration, change)) {
+            act(SUPERVISOR, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NO_LONGER_VALID"));
+            assertThat(requestStatus(id)).isEqualTo("PENDING");
+        }
     }
 
     @ParameterizedTest
@@ -370,6 +438,20 @@ class EntityApiIntegrationTests extends EntityApiTest {
     }
 
     // R14: risk levels
+
+    @Test
+    void aNewReasonOrPepStatusAloneIsANewEntry() throws Exception {
+        var high = at(entity(1), "riskLevel", "HIGH");
+        registeredEntity(high);
+        high = at(high, "riskReason", "Alasan baru");
+        changedEntity(FIRST, high);
+        view(TELLER, FIRST).andExpect(jsonPath("$.entity.riskReason").value("Alasan baru"));
+        changedEntity(FIRST, at(high, "people[1].pepStatus", "FAMILY_OR_ASSOCIATE"));
+
+        assertThat(owner.fetch("select sequence, level, reason, pep_status from customer_risk_level order by sequence")
+                .map(r -> r.intoList())).containsExactly(List.of(1, "HIGH", "Usaha lama", "NONE"),
+                        List.of(2, "HIGH", "Alasan baru", "NONE"), List.of(3, "HIGH", "Alasan baru", "FAMILY_OR_ASSOCIATE"));
+    }
 
     @Test
     void everyRiskLevelIsKept() throws Exception {
