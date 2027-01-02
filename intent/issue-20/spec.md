@@ -2,7 +2,7 @@
 
 From: intent.md (issue #20).
 
-The requirements are written for the recommended option of each area of concern. If another option is chosen, they change before this is merged.
+The requirements follow the decisions recorded under Areas of concern.
 
 Terms used below, beyond `GLOSSARY.md`:
 
@@ -150,7 +150,7 @@ C1. **ACCOUNTING acts on every branch's journals.** The issue lets ACCOUNTING as
 - Option B: ACCOUNTING only for journals that fall entirely in their own branch, and HQ for the rest. This keeps the rule as written, but most corrections then need two HQ staff.
 
 Owner: compliance
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C2. **What happens to the customer's balance.** The issue speaks only of the journal. A journal for a cash deposit has also changed a tabungan's balance. Reversing the journal alone would make the subledger differ from its control account, and EOD would fail.
 - Option A (recommended): the product undoes its part in the same transaction, or refuses, and then nothing is reversed. The ledger defines how it asks, and every future product must answer.
@@ -158,11 +158,11 @@ C2. **What happens to the customer's balance.** The issue speaks only of the jou
 - Option C: refuse here any journal of a product with a subledger, and let each product build its own reversal. Each product has full control, but the rules on approval and on reversing once are then built again for every product.
 
 Owner: accounting
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C3. **Whether the staff member who posted the journal may check its reversal.** The issue excludes only the maker.
 - Option A (recommended): the poster may ask for the reversal, but not check it. Someone who did not post the journal then always looks at it. This needs no extra work, because the approval module already has such a rule. In a tenant with only two people who may check, the poster has to be the one who asks.
 - Option B: follow the issue literally. The poster may approve a colleague's request to reverse their own journal.
 
 Owner: compliance
-Decision: pending
+Decision: Option A (2027-01-02).
