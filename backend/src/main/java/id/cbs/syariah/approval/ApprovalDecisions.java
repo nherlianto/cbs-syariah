@@ -39,11 +39,13 @@ class ApprovalDecisions {
         context.requireInTheirTenant(actor);
         var checkable = handlers.checkableBy(actor);
         expiry.expireOverdueVisibleTo(actor, checkable);
-        var result = requests.findPageVisibleTo(actor.username(), checkable, status, page, size);
+        var result = requests.findPageVisibleTo(actor, checkable, status, page, size);
         var criteria = new LinkedHashMap<String, Object>();
         status.ifPresent(s -> criteria.put("status", s.name()));
         criteria.put("page", page);
         criteria.put("size", size);
+        // The values shown may be a customer's, so the record says which requests were.
+        criteria.put("ids", result.content().stream().map(ApprovalView::id).toList());
         context.audit("APPROVAL_REQUEST_LISTED", null, actor, criteria);
         return result;
     }
@@ -110,7 +112,7 @@ class ApprovalDecisions {
 
     private StoredRequest lock(long id, StaffUser actor) {
         context.requireInTheirTenant(actor);
-        return requests.lock(id).orElseThrow(() -> new ApprovalNotFoundException(id));
+        return requests.lock(id, actor).orElseThrow(() -> new ApprovalNotFoundException(id));
     }
 
     /** The rules of every kind, then the kind's own. Checked before the status, so a refusal says nothing about it. */

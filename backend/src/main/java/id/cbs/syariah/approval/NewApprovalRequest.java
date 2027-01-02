@@ -14,6 +14,8 @@ import java.util.Objects;
  * @param subjectType the kind of record it is about, e.g. {@code STAFF_MEMBER}
  * @param subjectId identifies that record; a subject has at most one Pending request
  * @param aboutUsername the staff member it is about, who may not check it, or {@code null}
+ * @param branchCode the branch whose staff may see and act on it, besides HQ, when it is about a record that
+ *     belongs to a branch; {@code null} when it is not limited to a branch
  * @param before the record's current values, or {@code null} when it does not exist yet
  * @param after the values asked for
  */
@@ -22,6 +24,7 @@ public record NewApprovalRequest(
         String subjectType,
         String subjectId,
         String aboutUsername,
+        String branchCode,
         Map<String, Object> before,
         Map<String, Object> after) {
 
@@ -30,5 +33,11 @@ public record NewApprovalRequest(
         Objects.requireNonNull(subjectType, "subjectType");
         Objects.requireNonNull(subjectId, "subjectId");
         Objects.requireNonNull(after, "after");
+    }
+
+    /** A request that is not limited to a branch. */
+    public NewApprovalRequest(String kind, String subjectType, String subjectId, String aboutUsername,
+            Map<String, Object> before, Map<String, Object> after) {
+        this(kind, subjectType, subjectId, aboutUsername, null, before, after);
     }
 }

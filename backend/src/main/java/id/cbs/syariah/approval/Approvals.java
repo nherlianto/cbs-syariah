@@ -9,7 +9,7 @@ public interface Approvals {
      * Makes a Pending Approval Request and returns its id. Nothing else changes until a checker
      * approves it and the kind's {@link ApprovalHandler} applies it. Runs in the caller's transaction
      * and is audited there. The caller checks first that the maker may ask for this, and that the
-     * change is valid now; the handler must check its validity again when it applies it.
+     * change is valid now, and names the branch when the record belongs to one; the handler must check its validity again when it applies it.
      *
      * @throws PendingApprovalExistsException when the subject already has a Pending request that has
      *     not expired. The caller's transaction can then only roll back

@@ -46,7 +46,7 @@ class ApprovalExpiry {
 
     /** Expires every overdue request this staff member can see. One that is being decided right now is left alone. */
     void expireOverdueVisibleTo(StaffUser actor, List<String> checkableKinds) {
-        requests.lockOverdueVisibleTo(actor.username(), checkableKinds, context.businessDate())
+        requests.lockOverdueVisibleTo(actor, checkableKinds, context.businessDate())
                 .forEach(request -> expireIfOverdue(request, actor));
     }
 }
