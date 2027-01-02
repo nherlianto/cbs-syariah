@@ -147,6 +147,10 @@ Tenant isolation is proved in the backend tests of R19. No golden, jqwik or EOD 
 - The router and the frame are in `Screens.tsx`, and `App.tsx` only puts login, the idle logout and the staff member around them. `auth/session.ts` ends a session for one of three reasons. Logging out is a route, so that an unsent form asks first.
 - Sending the form, with its refusals and duplicates, is in `customer/CustomerEditor.tsx`, which registering and changing share. `LeaveGuard.tsx`, `ValueSections.tsx` and `values.ts` are shared by several screens.
 - After a logout for inactivity, Keycloak sends the browser back with `?keluar=tidak-aktif`, so that the login screen can say why.
-- After a decision, the request leaves the list on screen without another listing (R25).
+- Going back to the list after a decision loads it again, which writes one audit record. Taking the request out on screen only would shift the pages and hide a request (R19).
+- When a session ends in one tab, the other tabs of the browser clear their screens too. When Keycloak cannot be reached at logout, the login screen says that the session there may still be open.
+- Keycloak takes its texts for e-mails from the same place as its pages, so the e-mail that asks a new Staff Member to set a password is in Indonesian too. `KeycloakWriteThroughTests` now expects that text.
+- A 400 that Spring itself gives, such as for an unknown `list`, carries `code` `INVALID` too.
+- There is no `AmountInput` file: it is part of `CustomerForm.tsx`. Some test files cover several source files: the form is in the `RegisterPage` tests, the record in `SearchPage`, one request in `ApprovalsPage`, and `api/client.ts` in `messages` and the screens' own tests.
 - Steps 2 to 7 are one commit, because the menu, the screens and their tests depend on each other.
 - Choosing a menu item again starts its screen again: an open request goes back to the list, and the registration form empties, after asking when something in it is unsent. The browser run showed that the menu did nothing there.
