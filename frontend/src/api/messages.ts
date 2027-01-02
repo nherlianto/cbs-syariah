@@ -12,6 +12,10 @@ const BY_CODE: Record<string, string> = {
     'Sejak permintaan ini dibuat, muncul nasabah lain yang mungkin orang yang sama atau badan usaha yang sama. Tolak permintaan ini agar pembuatnya dapat memeriksa.',
   USERNAME_TAKEN: 'Nama pengguna ini sudah dipakai, sehingga permintaan tidak dapat disetujui. Tolak permintaan ini.',
   EMAIL_TAKEN: 'Email ini sudah dipakai staf lain, sehingga permintaan tidak dapat disetujui. Tolak permintaan ini.',
+  BUSINESS_DATE_CHANGED:
+    'Tanggal bisnis sudah berubah sejak permintaan ini dibuat, sehingga tutup hari ini tidak dapat disetujui. Tolak permintaan ini.',
+  EOD_ALREADY_RUNNING: 'Tutup hari sedang berjalan. Tunggu sampai selesai.',
+  POSTINGS_IN_PROGRESS: 'Masih ada transaksi yang sedang dibukukan, sehingga tutup hari belum dapat dimulai. Coba setujui lagi sebentar lagi.',
   OTHER_SYSTEM_FAILED:
     'Sistem lain sedang gagal. Tidak ada yang berubah dan permintaan masih menunggu. Aman untuk menyetujuinya lagi nanti.',
 }

@@ -66,6 +66,14 @@ ADR 0006, 0008, 0011 and 0013, and `CLAUDE.md`, as the spec lists. `CLAUDE.md` a
 - **The comparison** (R8). The products are those in `control_account` together with those of the `SubledgerTotals` beans, and the branches are those on either side. Two beans for one product stop the application from starting.
 - **The advance** (R9). The sweep runs after the date has moved, in the same transaction, so expiry uses the new date. It skips requests that are locked.
 
+## Built differently
+
+- There is no `CurrentActor`. `SystemActor.find()` answers the one question the callers had, and the method on `TenantScope` is `runAsSystem`, with no result to return.
+- The sweep is an interface of its own, `ApprovalSweep`, and not a method of `Approvals`: the approval handlers are beans that `Approvals` needs, and EOD's handler would have needed `Approvals` back. For the same reason the checks before a start are in `EodStartCheck`.
+- A start that waits ten seconds for a run which looks dead but is still working answers `EOD_ALREADY_RUNNING`.
+- The code was written in fewer, larger commits than the steps below, with most tests after the code they cover.
+- The synthetic test subledger is `EodTest.Wadiah`, and `PostingsHeldIntegrationTests` is in `eod`, because it starts real runs.
+
 ## Order of work
 
 Write each step's tests first and see them fail. Each step is one commit that builds and passes its own tests.

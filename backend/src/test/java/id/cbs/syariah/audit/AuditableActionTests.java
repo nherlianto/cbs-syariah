@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import id.cbs.syariah.security.SystemActor;
 import id.cbs.syariah.shared.Money;
 import org.junit.jupiter.api.Test;
 
@@ -76,6 +77,20 @@ class AuditableActionTests {
         assertThat(a.username()).isEqualTo("platform.op1");
         assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", "platform.op1", "001", BUSINESS_DATE, NOW,
                 null, null, null, AuditableAction.ActorKind.PLATFORM_OPERATOR))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("branch");
+    }
+
+    /** EOD acts with no staff member, so with no branch either (issue #21, R18). */
+    @Test
+    void aSystemActionHasNoBranch() {
+        var a = AuditableAction.bySystem(SystemActor.EOD, "X", "Y", "7", "ujia", BUSINESS_DATE, NOW, Map.of("a", 1), 42L);
+
+        assertThat(a.username()).isEqualTo("EOD");
+        assertThat(a.branchCode()).isNull();
+        assertThat(a.actorKind()).isEqualTo(AuditableAction.ActorKind.SYSTEM);
+        assertThat(a.approvalRequestId()).isEqualTo(42L);
+        assertThatThrownBy(() -> new AuditableAction("X", "Y", null, "ujia", "EOD", "001", BUSINESS_DATE, NOW,
+                null, null, null, AuditableAction.ActorKind.SYSTEM))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("branch");
     }
 
