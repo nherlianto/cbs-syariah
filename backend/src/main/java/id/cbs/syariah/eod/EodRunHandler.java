@@ -14,6 +14,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -66,6 +67,9 @@ class EodRunHandler implements ApprovalHandler {
             startCheck.check(closingDay.lock(), businessDate, nextBusinessDate).ifPresent(replaced -> interrupt(replaced, checker));
         } catch (PostingsInProgressException e) {
             throw new ApprovalConflictException("POSTINGS_IN_PROGRESS", e.getMessage());
+        } catch (PessimisticLockingFailureException e) {
+            // The run's lock is gone, and yet one of its steps is still at work.
+            throw new ApprovalConflictException(EodConflictException.Reason.EOD_ALREADY_RUNNING.name(), "EOD is still running");
         } catch (EodConflictException e) {
             throw new ApprovalConflictException(e.reason().name(), e.getMessage());
         }

@@ -87,7 +87,6 @@ class JooqGlBalances implements GlBalances, DayClosing {
         } catch (PessimisticLockingFailureException e) {
             throw new PostingsInProgressException();
         }
-        dsl.execute("set local lock_timeout = 0");
     }
 
     @Override
