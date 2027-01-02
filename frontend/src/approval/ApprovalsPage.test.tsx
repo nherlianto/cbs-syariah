@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 import { open } from '../test/app.tsx'
-import { approval, commissioner, company, customer, director, entityApproval, owner, page, person, staff } from '../test/data.ts'
+import { approval, commissioner, company, customer, director, entityApproval, openingApproval, owner, page, person, productApproval, staff } from '../test/data.ts'
 import { choose, shows } from '../test/fields.ts'
 import type { Approval } from './kinds.ts'
 
@@ -75,6 +75,7 @@ describe('the lists', () => {
     ['HQ', 'Perlu saya periksa'],
     ['TELLER', 'Permintaan saya'],
     ['ACCOUNTING', 'Perlu saya periksa'],
+    ['DPS', 'Perlu saya periksa'],
   ])('%s starts at "%s"', async (role, tab) => {
     await inbox(role, [])
     expect(screen.getByRole('tab', { name: tab, selected: true })).toBeVisible()
@@ -297,7 +298,7 @@ describe('a request to close the day', () => {
   })
 })
 
-// Every kind that the backend has (CustomerKind, StaffApprovalHandler, EodRunHandler, ReversalHandler).
+// Every kind that the backend has (CustomerKind, StaffApprovalHandler, EodRunHandler, ReversalHandler, TabunganKind).
 describe.each([
   ['CUSTOMER_CREATE', 'Pendaftaran nasabah', true],
   ['CUSTOMER_CREATE_HIGH_RISK', 'Pendaftaran nasabah risiko tinggi', true],
@@ -311,8 +312,11 @@ describe.each([
   ['STAFF_MEMBER_UPDATE', 'Perubahan data staf', false],
   ['EOD_RUN', 'Tutup hari (EOD)', false],
   ['JOURNAL_REVERSAL', 'Pembalikan jurnal', false],
+  ['TABUNGAN_PRODUCT', 'Produk tabungan', false],
+  ['TABUNGAN_OPEN', 'Pembukaan tabungan', false],
+  ['TABUNGAN_OPEN_HIGH_RISK', 'Pembukaan tabungan nasabah risiko tinggi', false],
 ])('the kind %s', (kind, label, registration) => {
-  const source = kind === 'EOD_RUN' ? eod : kind === 'JOURNAL_REVERSAL' ? reversal : kind.startsWith('STAFF') ? staffUpdate : kind.startsWith('CUSTOMER_ENTITY') ? entityUpdate({ phone: '0210000009' }) : customerUpdate()
+  const source = kind === 'EOD_RUN' ? eod : kind === 'JOURNAL_REVERSAL' ? reversal : kind === 'TABUNGAN_PRODUCT' ? productApproval() : kind.startsWith('TABUNGAN') ? openingApproval() : kind.startsWith('STAFF') ? staffUpdate : kind.startsWith('CUSTOMER_ENTITY') ? entityUpdate({ phone: '0210000009' }) : customerUpdate()
   const request = (changes = {}) => ({ ...source, id: 41, kind, before: kind.includes('UPDATE') ? source.before : null, ...changes })
 
   test('has its own name and can be decided', async () => {
@@ -326,6 +330,60 @@ describe.each([
     await inbox('TELLER', [request({ maker: 'ujia.saya', status: 'REJECTED' })])
     await openRequest()
     expect(offered()).toEqual(registration ? ['Perbaiki dan kirim ulang'] : [])
+  })
+})
+
+describe('requests about tabungan', () => {
+  const cells = () => screen.getAllByRole('row').map((r) => within(r).queryAllByRole('cell').map((c) => c.textContent))
+
+  test('are listed by the product and by the customer', async () => {
+    await inbox('HQ', [productApproval(), openingApproval({ id: 42 })])
+    await screen.findByText('Produk tabungan')
+    expect(cells().slice(1).map((row) => row.slice(0, 2))).toEqual([
+      ['Produk tabungan', 'Produk UJI'],
+      ['Pembukaan tabungan', 'Nasabah Uji'],
+    ])
+  })
+
+  test('a product shows the version in force beside the one asked for, and the DPS can approve it', async () => {
+    const APPROVE = 'POST /api/approvals/41/approve'
+    const api = await inbox('DPS', [productApproval()], { [APPROVE]: { body: productApproval({ status: 'APPROVED' }) } })
+    await openRequest()
+    expect(cells().filter((row) => row.length === 4)).toEqual([
+      ['Kode produk', 'UJI', 'UJI', ''],
+      ['Versi', '1', '2', 'Berubah'],
+      ['Nama produk', 'Tabungan Lama', 'Tabungan Uji', 'Berubah'],
+      ['Akad', 'Wadiah (titipan)', 'Wadiah (titipan)', ''],
+      ['Setoran awal minimum', 'Rp20.000,00', 'Rp50.000,00', 'Berubah'],
+      ['Saldo minimum', 'Rp10.000,50', 'Rp10.000,50', ''],
+      ['Fatwa', 'Fatwa Uji 1', 'Fatwa Uji 1', ''],
+      ['Nomor opini DPS', 'OPINI-1', 'OPINI-2', 'Berubah'],
+      ['Tanggal opini DPS', '1 Desember 2019', '2 Januari 2020', 'Berubah'],
+    ])
+    await press('Setujui')
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Tabungan Uji versi 2 langsung berlaku')
+    await press('Ya, setujui')
+    await waitFor(() => expect(api.to(APPROVE)).toHaveLength(1))
+  })
+
+  test('an opening shows whose account it will be and under which terms', async () => {
+    await inbox('SUPERVISOR', [openingApproval()])
+    await openRequest()
+    const shown = document.querySelector('main')!
+    for (const text of [
+      'Nama nasabahNasabah Uji', 'Nomor CIF0000000001', 'Jenis nasabahPerorangan', 'Tingkat risikoRendah', 'Kantor cabang002', 'Nama produkTabungan Uji',
+      'Versi produk2', 'Setoran awal minimumRp50.000,00', 'Saldo minimumRp10.000,50', 'Akad wadiah sudah ditandatangani',
+    ]) {
+      expect(shown).toHaveTextContent(text)
+    }
+    await press('Setujui')
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Rekening Tabungan Uji atas nama Nasabah Uji langsung dibuka dengan saldo nol.')
+  })
+
+  test('an opening for a customer at high risk warns of it', async () => {
+    await inbox('HQ', [openingApproval({ kind: 'TABUNGAN_OPEN_HIGH_RISK', after: { ...openingApproval().after, riskLevel: 'HIGH' } })])
+    await openRequest()
+    expect(screen.getByRole('alert')).toHaveTextContent('Tingkat risiko nasabah ini tinggi.')
   })
 })
 
@@ -570,6 +628,8 @@ describe('deciding', () => {
     [409, 'BUSINESS_DATE_CHANGED', /Tanggal bisnis sudah berubah/],
     [409, 'EOD_ALREADY_RUNNING', /Tutup hari sedang berjalan/],
     [409, 'POSTINGS_IN_PROGRESS', /transaksi yang sedang dibukukan/],
+    [409, 'RISK_LEVEL_CHANGED', /hanya staf kantor pusat/],
+    [409, 'BALANCE_ALREADY_USED', /sudah ditarik/],
     [403, 'NOT_ALLOWED', /tidak berwenang/],
     [404, 'NOT_FOUND', /tidak ditemukan/],
     [502, 'OTHER_SYSTEM_FAILED', /Tidak ada yang berubah.*Aman untuk menyetujuinya lagi/],

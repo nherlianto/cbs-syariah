@@ -26,7 +26,7 @@ class BatchTablesTests extends EodTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void whatWentWrongInAStepNeverReachesBatchsTables(boolean anError) throws Exception {
-        wadiah.whenAsked.put(A, () -> {
+        testProduct.whenAsked.put(A, () -> {
             var cause = new RuntimeException("Penyebab Rahasia");
             if (anError) {
                 throw new AssertionError("Saldo 987654321 milik Nasabah Rahasia", cause);
@@ -47,7 +47,7 @@ class BatchTablesTests extends EodTest {
 
     @Test
     void batchKeepsNoAmountsOfAMismatch() throws Exception {
-        wadiah.add(A, "002", Money.of("424242.42"));
+        testProduct.add(A, "002", Money.of("424242.42"));
 
         assertThat(close(A, FRIDAY, MONDAY).get("failure_code")).isEqualTo("CONTROL_ACCOUNT_MISMATCH");
 

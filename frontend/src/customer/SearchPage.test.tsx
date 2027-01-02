@@ -7,6 +7,8 @@ import { fill, shows } from '../test/fields.ts'
 
 const SEARCH = 'POST /api/customers/search'
 const VIEW = 'GET /api/customers/0000000001'
+/** The record also asks for the customer's tabungan. */
+const noAccounts = { 'GET /api/tabungan': { body: [] } }
 const search = () => userEvent.click(screen.getByRole('button', { name: 'Cari' }))
 
 describe('searching', () => {
@@ -127,6 +129,7 @@ describe('a record', () => {
   test('shows every value, and going back searches nothing again', async () => {
     const api = await open('/customers', staff(['TELLER']), {
       [SEARCH]: { body: page([row('0000000001')]) },
+      ...noAccounts,
       [VIEW]: { body: customer() },
     })
     fill('Huruf awal nama', 'Nasabah')
@@ -151,7 +154,7 @@ describe('a record', () => {
   })
 
   test('of an entity shows every value, and every person with their roles', async () => {
-    await open('/customers/0000000001', staff(['TELLER']), { [VIEW]: { body: entity() } })
+    await open('/customers/0000000001', staff(['TELLER']), { ...noAccounts, [VIEW]: { body: entity() } })
     await screen.findByRole('heading', { name: 'Usaha Uji (PT)' })
     const shown = document.querySelector('main')!.textContent
     for (const text of [
@@ -170,13 +173,13 @@ describe('a record', () => {
   })
 
   test('of an entity without owners shows none', async () => {
-    await open('/customers/0000000001', staff(['TELLER']), { [VIEW]: { body: entity(company({ legalForm: 'KOPERASI', owners: [] })) } })
+    await open('/customers/0000000001', staff(['TELLER']), { ...noAccounts, [VIEW]: { body: entity(company({ legalForm: 'KOPERASI', owners: [] })) } })
     await screen.findByRole('heading', { name: 'Usaha Uji (Koperasi)' })
     expect(screen.queryByText('Pemilik')).not.toBeInTheDocument()
   })
 
   test('one that does not exist, or is another branch\'s, gives one message', async () => {
-    await open('/customers/0000000001', staff(['TELLER']), { [VIEW]: { status: 404, body: { code: 'NOT_FOUND' } } })
+    await open('/customers/0000000001', staff(['TELLER']), { ...noAccounts, [VIEW]: { status: 404, body: { code: 'NOT_FOUND' } } })
     await shows(/tidak ditemukan, atau terdaftar di cabang lain/)
   })
 
@@ -193,7 +196,7 @@ describe('a record', () => {
     [['HQ'], '002', false],
     [['HQ', 'TELLER'], '001', false],
   ])('%s is offered to change a customer of branch %s: %s', async (roles, branch, offered) => {
-    await open('/customers/0000000001', staff(roles), { [VIEW]: { body: customer({}, branch) } })
+    await open('/customers/0000000001', staff(roles), { ...noAccounts, [VIEW]: { body: customer({}, branch) } })
     await screen.findByRole('heading', { name: 'Nasabah Uji' })
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Ubah data' }) !== null).toBe(offered))
   })

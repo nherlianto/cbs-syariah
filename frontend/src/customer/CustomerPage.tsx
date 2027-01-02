@@ -1,6 +1,7 @@
 import { Alert, Button, Flex, Spin, Typography } from 'antd'
 import { Link, useNavigate, useParams } from 'react-router'
 import { mayMakeCustomers, useStaff } from '../auth/useStaff.ts'
+import { AccountsPanel } from '../deposit/AccountsPanel.tsx'
 import { ValueSections } from '../ValueSections.tsx'
 import { describeEntity, entityTitle } from './entity/labels.ts'
 import { describeCustomer } from './labels.ts'
@@ -45,6 +46,7 @@ function Record({ cifNumber }: { cifNumber: string }) {
           <Button onClick={() => void navigate(`/customers/${cifNumber}/edit`)}>Ubah data</Button>
         )}
       </Flex>
+      <AccountsPanel cifNumber={cifNumber} homeBranchCode={homeBranchCode} />
       <ValueSections sections={sections} />
     </>
   )

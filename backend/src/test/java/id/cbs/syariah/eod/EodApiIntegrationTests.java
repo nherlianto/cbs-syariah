@@ -156,7 +156,7 @@ class EodApiIntegrationTests extends EodTest {
         fetch(hq1(A), "/api/eod").andExpect(status().isOk())
                 .andExpect(jsonPath("$.businessDate").value("2020-01-03")).andExpect(jsonPath("$.latestRun").value(nullValue()));
         deposit(A, "k1", "002", "100");
-        wadiah.add(A, "002", Money.of("0.50"));
+        testProduct.add(A, "002", Money.of("0.50"));
         var run = close(A, FRIDAY, MONDAY);
 
         fetch(hq1(A), "/api/eod").andExpect(status().isOk())
@@ -170,9 +170,9 @@ class EodApiIntegrationTests extends EodTest {
                 .andExpect(jsonPath("$.latestRun.approvalRequestId").value(run.get("approval_request_id")))
                 .andExpect(jsonPath("$.latestRun.failureCode").value("CONTROL_ACCOUNT_MISMATCH"))
                 .andExpect(jsonPath("$.latestRun.mismatches.length()").value(1))
-                .andExpect(jsonPath("$.latestRun.mismatches[0].product").value("TABUNGAN_WADIAH"))
+                .andExpect(jsonPath("$.latestRun.mismatches[0].product").value("PRODUK_UJI"))
                 .andExpect(jsonPath("$.latestRun.mismatches[0].branchCode").value("002"))
-                .andExpect(jsonPath("$.latestRun.mismatches[0].glAccountCode").value("210.01"))
+                .andExpect(jsonPath("$.latestRun.mismatches[0].glAccountCode").value("230.01"))
                 .andExpect(jsonPath("$.latestRun.mismatches[0].subledger").value("-100.50"))
                 .andExpect(jsonPath("$.latestRun.mismatches[0].controlAccount").value("-100.00"));
     }

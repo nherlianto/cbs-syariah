@@ -32,7 +32,7 @@ class ReversalApiIntegrationTests extends ReversalTest {
 
         assertThat(journals(A)).isEqualTo(2);
         assertThat(statusOf(request)).isEqualTo("PENDING");
-        assertThat(wadiahKeeper.asked).isEmpty();
+        assertThat(productKeeper.asked).isEmpty();
     }
 
     @ParameterizedTest
@@ -200,7 +200,7 @@ class ReversalApiIntegrationTests extends ReversalTest {
                 .andExpect(jsonPath("$.content[0].before.number").value(1))
                 .andExpect(jsonPath("$.content[0].before.businessDate").value("2020-01-03"))
                 .andExpect(jsonPath("$.content[0].before.transactionType").value("TABUNGAN_CASH_DEPOSIT"))
-                .andExpect(jsonPath("$.content[0].before.product").value("TABUNGAN_WADIAH"))
+                .andExpect(jsonPath("$.content[0].before.product").value("PRODUK_UJI"))
                 .andExpect(jsonPath("$.content[0].before.reference").value("TAB-k1"))
                 .andExpect(jsonPath("$.content[0].before.postedBy").value("ujra.teller"))
                 .andExpect(jsonPath("$.content[0].before.postedByKind").value("STAFF"))
@@ -217,7 +217,7 @@ class ReversalApiIntegrationTests extends ReversalTest {
     @Test
     void aRefusalOfASubledgerIsAnsweredWithItsCode() throws Exception {
         long request = asked(accounting(A), deposit(A, "k1"));
-        wadiahKeeper.also = j -> {
+        productKeeper.also = j -> {
             throw new ReversalRefusedException("SALDO_KURANG", "The balance is too low");
         };
 

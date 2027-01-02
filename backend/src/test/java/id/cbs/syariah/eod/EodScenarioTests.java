@@ -37,7 +37,7 @@ class EodScenarioTests extends EodTest {
 
             // Monday: the subledger says 5 more than the GL. The date stays, and work goes on.
             deposit(A, "a3", "002", "100");
-            wadiah.add(A, "002", Money.of(5));
+            testProduct.add(A, "002", Money.of(5));
             var failed = close(A, MONDAY, TUESDAY);
             assertThat(failed.get("status")).isEqualTo("FAILED");
             assertThat(failed.get("failure_code")).isEqualTo("CONTROL_ACCOUNT_MISMATCH");
@@ -47,8 +47,8 @@ class EodScenarioTests extends EodTest {
             callAs(teller(A), () -> tx.execute(s -> ledger.post(posting("fix", "002", "5"))));
             deposit(A, "a4", "003", "70");
             assertClosed(close(A, MONDAY, TUESDAY), A, MONDAY, TUESDAY);
-            assertThat(snapshot(A, MONDAY)).containsEntry("210.01 002", new BigDecimal("-1105.00"))
-                    .containsEntry("210.01 003", new BigDecimal("-70.00"));
+            assertThat(snapshot(A, MONDAY)).containsEntry("230.01 002", new BigDecimal("-1105.00"))
+                    .containsEntry("230.01 003", new BigDecimal("-70.00"));
 
             // Tuesday: a run that died half way, with a snapshot older than the last deposit.
             deposit(A, "a5", "002", "1");
@@ -77,7 +77,7 @@ class EodScenarioTests extends EodTest {
                 + " values (?, ?, ?, 'RUNNING', now(), 1)", A, TUESDAY, TUESDAY.plusDays(1));
         owner.execute("update business_date set eod_running = true where tenant_id = ?", A);
         owner.execute("insert into gl_balance_snapshot (tenant_id, business_date, gl_account_code, branch_code, balance)"
-                + " values (?, ?, '210.01', '002', -1)", A, TUESDAY);
+                + " values (?, ?, '230.01', '002', -1)", A, TUESDAY);
     }
 
     @Test
@@ -85,9 +85,9 @@ class EodScenarioTests extends EodTest {
         for (var tenant : List.of(A, B)) {
             deposit(tenant, "k1", "002", "100");
         }
-        wadiah.add(A, "002", Money.of(1));
+        testProduct.add(A, "002", Money.of(1));
         assertThat(close(A, FRIDAY, MONDAY).get("status")).isEqualTo("FAILED");
-        wadiah.add(A, "002", Money.of(-1));
+        testProduct.add(A, "002", Money.of(-1));
         for (var tenant : List.of(A, B)) {
             deposit(tenant, "k2", "001", "40");
             assertClosed(close(tenant, FRIDAY, MONDAY), tenant, FRIDAY, MONDAY);
@@ -108,8 +108,8 @@ class EodScenarioTests extends EodTest {
         approve(hq2(A), askedToReverse(A, wrong)).andExpect(status().isOk());
 
         assertClosed(close(A, FRIDAY, MONDAY), A, FRIDAY, MONDAY);
-        assertThat(snapshot(A, FRIDAY)).containsEntry("210.01 001", new BigDecimal("0.00"))
-                .containsEntry("210.01 002", new BigDecimal("-100.00"));
+        assertThat(snapshot(A, FRIDAY)).containsEntry("230.01 001", new BigDecimal("0.00"))
+                .containsEntry("230.01 002", new BigDecimal("-100.00"));
     }
 
     /** Issue #20, R18: the correction lands on today's date, and the subledger follows it. */
@@ -122,9 +122,9 @@ class EodScenarioTests extends EodTest {
 
         approve(hq2(A), askedToReverse(A, number)).andExpect(status().isOk());
 
-        assertThat(wadiah.balances.get(A)).containsEntry("002", Money.of(30));
+        assertThat(testProduct.balances.get(A)).containsEntry("002", Money.of(30));
         assertClosed(close(A, MONDAY, TUESDAY), A, MONDAY, TUESDAY);
-        assertThat(snapshot(A, FRIDAY)).isEqualTo(friday).containsEntry("210.01 002", new BigDecimal("-130.00"));
-        assertThat(snapshot(A, MONDAY)).containsEntry("210.01 002", new BigDecimal("-30.00"));
+        assertThat(snapshot(A, FRIDAY)).isEqualTo(friday).containsEntry("230.01 002", new BigDecimal("-130.00"));
+        assertThat(snapshot(A, MONDAY)).containsEntry("230.01 002", new BigDecimal("-30.00"));
     }
 }

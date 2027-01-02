@@ -59,7 +59,7 @@ class EodTenantTests extends EodTest {
                 "insert into eod_run (tenant_id, business_date, next_business_date, status, started_at, approval_request_id)"
                         + " values ('ujea', date '2020-01-03', date '2020-01-06', 'RUNNING', now(), 1)",
                 "insert into gl_balance_snapshot (tenant_id, business_date, gl_account_code, branch_code, balance)"
-                        + " values ('ujea', date '2020-01-03', '210.01', '002', 1)")) {
+                        + " values ('ujea', date '2020-01-03', '230.01', '002', 1)")) {
             assertThatThrownBy(() -> callAs(hq1(B), () -> tx.execute(s -> dsl.execute(sql)))).as(sql)
                     .isInstanceOf(DataAccessException.class);
         }
@@ -69,7 +69,7 @@ class EodTenantTests extends EodTest {
         owner.execute("insert into eod_run (tenant_id, business_date, next_business_date, status, started_at, approval_request_id)"
                 + " values (?, ?, ?, 'RUNNING', now(), 1)", A, FRIDAY, MONDAY);
         owner.execute("insert into gl_balance_snapshot (tenant_id, business_date, gl_account_code, branch_code, balance)"
-                + " values (?, ?, '210.01', '002', 1)", A, FRIDAY);
+                + " values (?, ?, '230.01', '002', 1)", A, FRIDAY);
         for (var sql : List.of("update eod_run set status = 'FAILED', failure_code = 'X', ended_at = now()", "delete from gl_balance_snapshot")) {
             int changed = callAs(hq1(B), () -> tx.execute(s -> dsl.execute(sql)));
             assertThat(changed).as(sql).isZero();

@@ -2,6 +2,7 @@ import type { Approval } from '../approval/kinds.ts'
 import type { Staff } from '../auth/useStaff.ts'
 import type { EntityData, Owner, Person } from '../customer/entity/types.ts'
 import type { Customer, CustomerData, CustomerRow, Entity } from '../customer/types.ts'
+import type { Account, Movement, Product } from '../deposit/types.ts'
 
 // Invented people. Their NIKs start with region code 00, which is not issued.
 
@@ -202,5 +203,77 @@ export const entityApproval = (data: Partial<EntityData> = {}, changes: Partial<
     kind: 'CUSTOMER_ENTITY_CREATE',
     subjectId: `NPWP-${NPWP}`,
     after: { homeBranchCode: '002', ...company(data), entityOwnersAbove25: [], differentFrom: [] },
+    ...changes,
+  })
+
+export const product = (changes: Partial<Product> = {}): Product => ({
+  code: 'UJI',
+  version: 2,
+  name: 'Tabungan Uji',
+  akad: 'WADIAH',
+  minimumFirstDeposit: '50000.00',
+  minimumBalance: '10000.50',
+  fatwa: 'Fatwa Uji 1',
+  ...changes,
+})
+
+export const movement = (sequence: number, changes: Partial<Movement> = {}): Movement => ({
+  sequence,
+  businessDate: '2020-01-03',
+  occurredAt: '2020-01-03T03:04:05Z',
+  type: 'CASH_DEPOSIT',
+  amount: '1500000.50',
+  balanceAfter: '1500000.50',
+  cashBranchCode: '003',
+  madeBy: 'ujia.teller9',
+  journalNumber: 12,
+  reverses: null,
+  ...changes,
+})
+
+export const account = (content: Movement[] = [], changes: Partial<Account> = {}): Account => ({
+  accountNumber: '000000000018',
+  cifNumber: '0000000001',
+  customerName: 'Nasabah Uji',
+  branchCode: '002',
+  openedOn: '2020-01-02',
+  balance: '1100000.25',
+  product: product(),
+  movements: page(content),
+  ...changes,
+})
+
+/** A Pending request for an account, made by someone else. */
+export const openingApproval = (changes: Partial<Approval> = {}): Approval =>
+  approval({
+    kind: 'TABUNGAN_OPEN',
+    subjectType: 'TABUNGAN',
+    subjectId: '0000000001 UJI',
+    after: {
+      // In the order in which the database gives them back.
+      fullName: 'Nasabah Uji',
+      cifNumber: '0000000001',
+      riskLevel: 'LOW',
+      branchCode: '002',
+      productCode: 'UJI',
+      productName: 'Tabungan Uji',
+      customerType: 'INDIVIDUAL',
+      akadConfirmed: true,
+      minimumBalance: '10000.50',
+      productVersion: 2,
+      minimumFirstDeposit: '50000.00',
+    },
+    ...changes,
+  })
+
+const productValues = { code: 'UJI', version: 1, name: 'Tabungan Lama', akad: 'WADIAH', minimumFirstDeposit: '20000.00', minimumBalance: '10000.50', fatwa: 'Fatwa Uji 1', opinionNumber: 'OPINI-1', opinionDate: '2019-12-01' }
+/** A Pending request for a new version of a product, made by someone else. */
+export const productApproval = (changes: Partial<Approval> = {}): Approval =>
+  approval({
+    kind: 'TABUNGAN_PRODUCT',
+    subjectType: 'TABUNGAN_PRODUCT',
+    subjectId: 'UJI',
+    before: productValues,
+    after: { ...productValues, version: 2, name: 'Tabungan Uji', minimumFirstDeposit: '50000.00', opinionNumber: 'OPINI-2', opinionDate: '2020-01-02' },
     ...changes,
   })

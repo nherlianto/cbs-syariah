@@ -95,8 +95,8 @@ abstract class ReversalTest {
     @TestConfiguration
     static class Config {
         @Bean
-        Keeper wadiahKeeper(DSLContext dsl) {
-            return new Keeper("TABUNGAN_WADIAH", "90", dsl);
+        Keeper productKeeper(DSLContext dsl) {
+            return new Keeper(LedgerTestData.TEST_PRODUCT, "90", dsl);
         }
 
         @Bean
@@ -126,7 +126,7 @@ abstract class ReversalTest {
     Ledger ledger;
 
     @Autowired
-    Keeper wadiahKeeper;
+    Keeper productKeeper;
 
     @Autowired
     Keeper tellerKeeper;
@@ -144,11 +144,13 @@ abstract class ReversalTest {
         cleanUp();
         LedgerTestData.tenant(A, DAY_1);
         LedgerTestData.tenant(B, DAY_1);
+        LedgerTestData.testProduct(A);
+        LedgerTestData.testProduct(B);
     }
 
     @AfterEach
     void cleanUp() {
-        wadiahKeeper.reset();
+        productKeeper.reset();
         tellerKeeper.reset();
         owner.execute("truncate audit_record");
         owner.execute("delete from approval_request where tenant_id in (?, ?)", A, B);
@@ -174,7 +176,7 @@ abstract class ReversalTest {
     }
 
     static Posting posting(String key, String cashBranch, String accountBranch, String rupiah) {
-        return new Posting(TransactionType.TABUNGAN_CASH_DEPOSIT, "TABUNGAN_WADIAH", key, "TAB-" + key,
+        return new Posting(TransactionType.TABUNGAN_CASH_DEPOSIT, LedgerTestData.TEST_PRODUCT, key, "TAB-" + key,
                 List.of(new PostingAmount("CASH", cashBranch, Money.of(rupiah)),
                         new PostingAmount("CUSTOMER_ACCOUNT", accountBranch, Money.of(rupiah))));
     }

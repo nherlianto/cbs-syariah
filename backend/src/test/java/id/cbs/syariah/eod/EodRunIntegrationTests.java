@@ -53,7 +53,7 @@ class EodRunIntegrationTests extends EodTest {
     /** Lets a tenant's run stop in the middle of comparing the control accounts, until released. */
     CountDownLatch stopRunOf(String tenant, CountDownLatch reached) {
         var release = new CountDownLatch(1);
-        wadiah.whenAsked.put(tenant, () -> {
+        testProduct.whenAsked.put(tenant, () -> {
             reached.countDown();
             try {
                 release.await(30, TimeUnit.SECONDS);
@@ -232,8 +232,8 @@ class EodRunIntegrationTests extends EodTest {
     @Test
     void afterAFailedRunPostingsResumeOnTheSameDate() throws Exception {
         deposit(A, "k1", "002", "100");
-        wadiah.add(A, "002", Money.of(1));
-        wadiah.add(A, "003", Money.of(2));
+        testProduct.add(A, "002", Money.of(1));
+        testProduct.add(A, "003", Money.of(2));
 
         var run = close(A, FRIDAY, MONDAY);
 
@@ -369,9 +369,9 @@ class EodRunIntegrationTests extends EodTest {
 
     @Test
     void aRunIsAuditedFromStartToEnd() throws Exception {
-        wadiah.add(A, "002", Money.of(1));
+        testProduct.add(A, "002", Money.of(1));
         var failed = close(A, FRIDAY, MONDAY);
-        wadiah.add(A, "002", Money.of(-1));
+        testProduct.add(A, "002", Money.of(-1));
         var completed = close(A, FRIDAY, MONDAY);
 
         assertThat(owner.fetch("select * from audit_record where subject_type = 'EOD_RUN' order by id"))

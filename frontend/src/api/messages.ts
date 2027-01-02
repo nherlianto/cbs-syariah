@@ -18,6 +18,10 @@ const BY_CODE: Record<string, string> = {
   POSTINGS_IN_PROGRESS: 'Masih ada transaksi yang sedang dibukukan, sehingga tutup hari belum dapat dimulai. Coba setujui lagi sebentar lagi.',
   ALREADY_REVERSED: 'Jurnal ini sudah dibalik, sehingga tidak dapat dibalik lagi.',
   IS_A_REVERSAL: 'Jurnal ini adalah jurnal pembalik, sehingga tidak dapat dibalik. Bukukan kembali transaksi yang benar.',
+  RISK_LEVEL_CHANGED:
+    'Tingkat risiko nasabah ini sekarang tinggi, sehingga hanya staf kantor pusat yang dapat menyetujuinya. Permintaan masih menunggu.',
+  BALANCE_ALREADY_USED:
+    'Uang dari setoran ini sudah ditarik, sehingga pembalikan akan membuat saldo nasabah kurang dari nol. Selesaikan dulu dengan nasabah. Permintaan masih menunggu.',
   POSTINGS_HELD: 'Tutup hari sedang berjalan, sehingga belum ada yang dapat dibukukan. Coba setujui lagi setelah tutup hari selesai.',
   OTHER_SYSTEM_FAILED:
     'Sistem lain sedang gagal. Tidak ada yang berubah dan permintaan masih menunggu. Aman untuk menyetujuinya lagi nanti.',

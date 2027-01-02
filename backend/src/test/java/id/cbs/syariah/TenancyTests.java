@@ -38,12 +38,14 @@ class TenancyTests {
             "approval_request", "approval_setting",
             "customer", "customer_risk_level", "customer_counter",
             "customer_entity", "customer_entity_licence", "customer_entity_owner", "customer_entity_person",
-            "eod_run", "gl_balance_snapshot", "control_account");
+            "eod_run", "gl_balance_snapshot", "control_account",
+            "dps_approval", "tabungan_product_version", "tabungan_account", "tabungan_movement", "tabungan_counter");
     /** Spring Batch's own tables, the one exception to ADR 0008 (issue #21, C4): they hold no tenant's data. */
     static final List<String> BATCH_TABLES = List.of("batch_job_instance", "batch_job_execution",
             "batch_job_execution_params", "batch_job_execution_context", "batch_step_execution", "batch_step_execution_context");
     /** How many rows of each table the setup seeds for tenant A, in the order of {@link #TENANT_TABLES}. */
-    static final List<Integer> SEEDED_ROWS = List.of(1, 1, 1, 1, 2, 1, 2, 1, 1, 2, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1);
+    static final List<Integer> SEEDED_ROWS = List.of(1, 1, 1, 1, 2, 1, 2, 1, 1, 2, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+            1, 1, 1, 1, 1);
     static final List<Integer> NO_ROWS = TENANT_TABLES.stream().map(t -> 0).toList();
     /** Append-only tables, which even their owner can only clear whole. */
     static final List<String> APPEND_ONLY_TABLES = List.of("audit_record", "journal_line", "journal", "gl_balance_snapshot");
@@ -121,6 +123,22 @@ class TenancyTests {
                     + " side, amount) values ('ujia', 1, 1, 'CASH', '101.02', '001', 'DEBIT', 100),"
                     + " ('ujia', 1, 2, 'CUSTOMER_ACCOUNT', '210.01', '001', 'CREDIT', 100)");
         });
+        owner.execute("insert into dps_approval (tenant_id, subject_type, subject_id, fatwa, opinion_number, opinion_date, approved_by,"
+                + " business_date, approval_request_id, recorded_at) values ('ujia', 'TABUNGAN_PRODUCT', 'UJI v1', 'Fatwa Uji', 'Opini Uji',"
+                + " date '2020-01-01', 'ujia.dps1', date '2020-01-02', 1, now())");
+        owner.execute("insert into tabungan_product_version (tenant_id, product_code, version, name, akad, minimum_first_deposit,"
+                + " minimum_balance, dps_approval_id) select 'ujia', 'UJI', 1, 'Tabungan Uji', 'WADIAH', 0, 0, id from dps_approval"
+                + " where tenant_id = 'ujia'");
+        // An account's balance and its last movement commit together, or the database rejects them.
+        owner.transaction(t -> {
+            t.dsl().execute("insert into tabungan_account (tenant_id, account_number, cif_number, product_code, product_version, branch_code,"
+                    + " opened_on, balance, akad_confirmed, maker, checker, approval_request_id, created_at) values ('ujia', '000000000018',"
+                    + " '0000000001', 'UJI', 1, '001', date '2020-01-02', 100, true, 'ujia.teller1', 'ujia.spv1', 1, now())");
+            t.dsl().execute("insert into tabungan_movement (tenant_id, account_number, sequence, type, amount, balance_after,"
+                    + " cash_branch_code, business_date, occurred_at, made_by, journal_number, idempotency_key) values ('ujia',"
+                    + " '000000000018', 1, 'CASH_DEPOSIT', 100, 100, '001', date '2020-01-02', now(), 'ujia.teller1', 1, 'k1')");
+        });
+        owner.execute("insert into tabungan_counter (tenant_id, last_number) values ('ujia', 1)");
     }
 
     @AfterEach
@@ -203,7 +221,10 @@ class TenancyTests {
                 "staff_member_username_key", "staff_member_email_key", "audit_record_pkey",
                 "gl_account_pkey", "gl_account_purpose_key", "journal_template_pkey", "journal_template_effective_key",
                 "journal_template_line_pkey", "journal_counter_pkey", "journal_pkey", "journal_idempotency_key", "journal_reverses_key",
-                "journal_line_pkey", "approval_request_pkey", "approval_request_pending_key", "approval_setting_pkey");
+                "journal_line_pkey", "approval_request_pkey", "approval_request_pending_key", "approval_setting_pkey",
+                "dps_approval_pkey", "tabungan_product_version_pkey", "tabungan_product_version_dps_approval_key", "tabungan_account_pkey",
+                "tabungan_movement_pkey", "tabungan_movement_journal_key", "tabungan_movement_idempotency_key", "tabungan_movement_reverses_key",
+                "tabungan_counter_pkey");
     }
 
     @Test

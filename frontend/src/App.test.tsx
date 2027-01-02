@@ -87,6 +87,7 @@ test('no customer data reaches the address or the history', async () => {
     const rejected = approval({ maker: 'ujia.saya', status: 'REJECTED', reason: 'Nama salah' })
     await open('/customers', staff(['TELLER']), {
       'POST /api/customers/search': { body: page([row('0000000001')]) },
+      'GET /api/tabungan': { body: [] },
       'GET /api/customers/0000000001': { body: customer() },
       'GET /api/approvals': { body: page([rejected]) },
     })
@@ -111,6 +112,7 @@ test('nor does any data of an entity or its people', async () => {
   const seen = await historyOf(async () => {
     const rejected = entityApproval({}, { maker: 'ujia.saya', status: 'REJECTED', reason: 'Nama salah' })
     await open('/customers/0000000001', staff(['TELLER']), {
+      'GET /api/tabungan': { body: [] },
       'GET /api/customers/0000000001': { body: entity() },
       'GET /api/approvals': { body: page([rejected]) },
     })
