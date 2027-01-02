@@ -18,6 +18,8 @@ import com.jayway.jsonpath.JsonPath;
 import id.cbs.syariah.TestDatabase;
 import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
+import id.cbs.syariah.security.SystemActor;
+import id.cbs.syariah.security.TenantScope;
 import id.cbs.syariah.staff.StaffTokens;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -759,6 +761,52 @@ class ApprovalIntegrationTests {
         list(CHECKER, "status", "PENDING").andExpect(jsonPath("$.content[*].id").value(contains((int) current)));
         list(CHECKER, "status", "EXPIRED").andExpect(jsonPath("$.content[*].id").value(contains((int) overdue)));
         assertThat(statusOf(overdue)).isEqualTo("EXPIRED");
+    }
+
+    @Autowired
+    ApprovalSweep sweep;
+
+    @Autowired
+    TenantScope tenantScope;
+
+    void sweep() {
+        tenantScope.runAsSystem("ujia", SystemActor.EOD, () -> tx.executeWithoutResult(s -> sweep.expireOverdue(SystemActor.EOD)));
+    }
+
+    /** Issue #21, R9: EOD expires what is overdue, and the last day to decide is not. */
+    @Test
+    void eodExpiresARequestOnlyAfterItsLastDay() {
+        long id = make();
+        long otherTenants = make(rename("1"), HQ_B);
+        businessDate(LAST_DAY);
+        sweep();
+        assertThat(statusOf(id)).isEqualTo("PENDING");
+
+        owner.execute("update business_date set business_date = ? where tenant_id in ('ujia', 'ujib')", LAST_DAY.plusDays(1));
+        sweep();
+
+        assertThat(statusOf(id)).isEqualTo("EXPIRED");
+        assertThat(row(id).get("decided_by")).isNull();
+        assertThat(expiryRecord()).containsExactly("EOD", id, true);
+        assertThat(statusOf(otherTenants)).isEqualTo("PENDING");
+    }
+
+    @Test
+    void eodLeavesARequestSomeoneIsDeciding() throws Exception {
+        long deciding = make();
+        long other = make(rename("2"), MAKER);
+        businessDate(LAST_DAY.plusDays(1));
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            owner.transaction(held -> {
+                held.dsl().execute("select 1 from approval_request where id = ? for update", deciding);
+                executor.submit(this::sweep).get(10, TimeUnit.SECONDS);
+            });
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(statusOf(deciding)).isEqualTo("PENDING");
+        assertThat(statusOf(other)).isEqualTo("EXPIRED");
     }
 
     @Test

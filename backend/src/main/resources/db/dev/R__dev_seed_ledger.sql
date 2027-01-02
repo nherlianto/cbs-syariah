@@ -11,6 +11,8 @@
 -- Templates: TABUNGAN_CASH_DEPOSIT and TABUNGAN_CASH_WITHDRAWAL for TABUNGAN_WADIAH and
 -- TABUNGAN_MUDHARABAH, version 1, in force from 2000-01-01, with roles CASH (the till, Kas Teller)
 -- and CUSTOMER_ACCOUNT (the product's control account).
+--
+-- Control accounts: one for each MVP product, which EOD compares with the product's subledger.
 
 do $$
 declare
@@ -34,6 +36,13 @@ begin
             ('290.01', 'Dana Kebajikan', null),
             ('410.01', 'Pendapatan Margin Murabahah', null),
             ('590.01', 'Selisih Pembulatan', null)
+        on conflict do nothing;
+
+        insert into control_account (product, gl_account_code) values
+            ('MURABAHAH', '140.01'),
+            ('TABUNGAN_WADIAH', '210.01'),
+            ('TABUNGAN_MUDHARABAH', '220.01'),
+            ('DEPOSITO_MUDHARABAH', '220.02')
         on conflict do nothing;
 
         insert into journal_template (transaction_type, product, version, effective_from) values

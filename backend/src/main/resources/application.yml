@@ -17,6 +17,15 @@ spring:
     password: ${CBS_DB_OWNER_PASSWORD}
   jooq:
     sql-dialect: postgres
+  # EOD runs on Spring Batch (ADR 0006). Flyway creates its tables, and only the eod module starts jobs.
+  batch:
+    job:
+      enabled: false
+    jdbc:
+      initialize-schema: never
+      table-prefix: batch.BATCH_
+      # Every run has its own id, so two runs never create the same job and need no serializable check.
+      isolation-level-for-create: read-committed
   security:
     oauth2:
       resourceserver:

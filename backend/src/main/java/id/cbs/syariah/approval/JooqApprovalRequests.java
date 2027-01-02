@@ -108,8 +108,17 @@ class JooqApprovalRequests {
 
     /** Overdue Pending requests the staff member can see, locked, leaving out any that another transaction holds. */
     List<StoredRequest> lockOverdueVisibleTo(StaffUser staff, List<String> checkableKinds, LocalDate businessDate) {
+        return lockOverdue(visibleTo(staff, checkableKinds), businessDate);
+    }
+
+    /** Every overdue Pending request of the tenant, locked, leaving out any that another transaction holds. */
+    List<StoredRequest> lockOverdue(LocalDate businessDate) {
+        return lockOverdue(noCondition(), businessDate);
+    }
+
+    private List<StoredRequest> lockOverdue(Condition condition, LocalDate businessDate) {
         return dsl.select(COLUMNS).from(APPROVAL_REQUEST)
-                .where(visibleTo(staff, checkableKinds))
+                .where(condition)
                 .and(STATUS.eq(ApprovalStatus.PENDING.name())).and(LAST_DECISION_DATE.lt(businessDate))
                 .orderBy(ID)
                 .forUpdate().skipLocked()

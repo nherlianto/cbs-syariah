@@ -21,6 +21,8 @@ import com.jayway.jsonpath.JsonPath;
 import id.cbs.syariah.TestDatabase;
 import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
+import id.cbs.syariah.security.SystemActor;
+import id.cbs.syariah.security.TenantScope;
 import id.cbs.syariah.staff.InMemoryStaffAccounts;
 import id.cbs.syariah.staff.StaffTokens;
 import java.time.Instant;
@@ -340,6 +342,25 @@ class AuditLogIntegrationTests {
         assertThat(r.get(11, Long.class)).isEqualTo(42L);
     }
 
+    /** Issue #21, C2: nobody is recorded as the system without acting as it. */
+    @Test
+    void onlyTheSystemItselfIsRecordedAsTheSystem() throws Exception {
+        var bySystem = AuditableAction.bySystem(SystemActor.EOD, "UJI_DICATAT", "UJI", "9", TENANT_A, BUSINESS_DATE,
+                Instant.parse("2020-01-02T03:04:05Z"), null, null);
+        assertThatThrownBy(() -> runAs(STAFF_A, () -> tx.executeWithoutResult(s -> events.publishEvent(bySystem))))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("EOD");
+
+        tenantScope.runAsSystem(TENANT_A, SystemActor.EOD, () -> tx.executeWithoutResult(s -> events.publishEvent(bySystem)));
+
+        listAs(HQ, "subjectType", "UJI").andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].username").value("EOD"))
+                .andExpect(jsonPath("$.content[0].actorKind").value("SYSTEM"))
+                .andExpect(jsonPath("$.content[0].branchCode").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Autowired
+    TenantScope tenantScope;
+
     @Test
     void theApiReturnsEveryFieldOfARecord() throws Exception {
         runAs(STAFF_A, () -> tx.executeWithoutResult(s -> events.publishEvent(action(TENANT_A, "UJI", "9", 42L))));
@@ -349,6 +370,7 @@ class AuditLogIntegrationTests {
                 .andExpect(jsonPath("$.content[0].id").isNumber())
                 .andExpect(jsonPath("$.content[0].tenantId").value(TENANT_A))
                 .andExpect(jsonPath("$.content[0].username").value("ujia.hq"))
+                .andExpect(jsonPath("$.content[0].actorKind").value("STAFF"))
                 .andExpect(jsonPath("$.content[0].branchCode").value("001"))
                 .andExpect(jsonPath("$.content[0].businessDate").value("2020-01-02"))
                 .andExpect(jsonPath("$.content[0].occurredAt").value("2020-01-02T03:04:05.123456Z"))

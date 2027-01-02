@@ -2,7 +2,7 @@ package id.cbs.syariah.staff;
 
 import id.cbs.syariah.audit.AuditableAction;
 import id.cbs.syariah.branch.Branches;
-import id.cbs.syariah.eod.BusinessDates;
+import id.cbs.syariah.businessdate.BusinessDates;
 import id.cbs.syariah.security.CurrentTenant;
 import id.cbs.syariah.security.PlatformOperator;
 import id.cbs.syariah.security.StaffRole;

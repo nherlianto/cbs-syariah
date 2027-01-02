@@ -198,6 +198,14 @@ _Avoid_: system date, today
 The batch that closes a business date (accruals, kolektibilitas, maturities, distributions) and opens the next.
 _Avoid_: closing, night batch
 
+**Snapshot**:
+The balance of every GL account in every branch at the end of a business date, written by EOD and never changed once that date is closed.
+_Avoid_: balance history, closing balance table
+
+**System Actor**:
+A process that acts for a tenant with no staff member, such as EOD, and is named in the audit log and in journals in place of one.
+_Avoid_: system user, batch user
+
 ### Customers
 
 **CIF** (Customer Information File):
@@ -283,7 +291,7 @@ A sensitive action entered by a maker and waiting for a checker; it is Pending u
 _Avoid_: pending change, ticket, approval (alone)
 
 **Audit Log**:
-The append-only record of every action a staff member takes, views and listings included, each with tenant, staff member, branch, business date, timestamp, subject, before and after values, and the Approval Request that applied it, if any.
+The append-only record of every action a staff member or System Actor takes, views and listings included, each with tenant, who acted, branch (none for a System Actor), business date, timestamp, subject, before and after values, and the Approval Request that applied it, if any.
 _Avoid_: activity log, history, trail (alone)
 
 ### Reporting

@@ -1,9 +1,11 @@
 package id.cbs.syariah.ledger;
 
 import id.cbs.syariah.branch.Branches;
-import id.cbs.syariah.eod.BusinessDates;
+import id.cbs.syariah.businessdate.BusinessDates;
+import id.cbs.syariah.businessdate.ClosingDay;
 import id.cbs.syariah.security.CurrentStaff;
 import id.cbs.syariah.security.CurrentTenant;
+import id.cbs.syariah.security.SystemActor;
 import java.time.Clock;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -13,7 +15,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Posts journals for the acting staff member's tenant (ADR 0003, ADR 0013). The tenant is never
+ * Posts journals for the tenant of the acting staff member, or of EOD (ADR 0003, ADR 0013). The tenant is never
  * passed in: the caller's transaction is scoped to it, and row-level security keeps every other
  * tenant's templates, journals and counter out of reach.
  *
@@ -28,15 +30,17 @@ class PostingService implements Ledger {
     private final JooqJournals journals;
     private final Branches branches;
     private final BusinessDates businessDates;
+    private final ClosingDay closingDay;
     private final Clock clock;
     private final CurrentTenant currentTenant;
 
     PostingService(JooqJournalTemplates templates, JooqJournals journals, Branches branches, BusinessDates businessDates,
-            Clock clock, CurrentTenant currentTenant) {
+            ClosingDay closingDay, Clock clock, CurrentTenant currentTenant) {
         this.templates = templates;
         this.journals = journals;
         this.branches = branches;
         this.businessDates = businessDates;
+        this.closingDay = closingDay;
         this.clock = clock;
         this.currentTenant = currentTenant;
     }
@@ -45,7 +49,8 @@ class PostingService implements Ledger {
     @Transactional(propagation = Propagation.MANDATORY)
     public PostedJournal post(Posting posting) {
         currentTenant.require();
-        var staff = CurrentStaff.get();
+        var systemActor = SystemActor.find();
+        var postedBy = systemActor.map(SystemActor::name).orElseGet(() -> CurrentStaff.get().username());
         var posted = alreadyPosted(posting);
         if (posted.isPresent()) {
             return posted.get();
@@ -75,9 +80,17 @@ class PostingService implements Ledger {
         if (posted.isPresent()) {
             return posted.get();
         }
+        // EOD takes the counter before it starts, so what is read now holds until this transaction ends.
+        var day = closingDay.current();
+        if (!day.date().equals(today) || (day.eodRunning() && systemActor.isEmpty())) {
+            throw new PostingsHeldException();
+        }
+        if (systemActor.isPresent() && !day.eodRunning()) {
+            throw new PostingRejectedException("The system posts only while EOD runs");
+        }
         long number = lastNumber + 1;
         journals.insert(new JooqJournals.NewJournal(number, today, clock.instant(), template, posting.idempotencyKey(),
-                posting.reference(), staff.username(), lines));
+                posting.reference(), postedBy, systemActor.isPresent(), lines));
         return new PostedJournal(number, false);
     }
 

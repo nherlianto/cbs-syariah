@@ -1,4 +1,4 @@
-package id.cbs.syariah.eod;
+package id.cbs.syariah.businessdate;
 
 import java.time.LocalDate;
 import java.util.Optional;

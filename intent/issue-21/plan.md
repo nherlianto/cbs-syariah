@@ -66,6 +66,19 @@ ADR 0006, 0008, 0011 and 0013, and `CLAUDE.md`, as the spec lists. `CLAUDE.md` a
 - **The comparison** (R8). The products are those in `control_account` together with those of the `SubledgerTotals` beans, and the branches are those on either side. Two beans for one product stop the application from starting.
 - **The advance** (R9). The sweep runs after the date has moved, in the same transaction, so expiry uses the new date. It skips requests that are locked.
 
+## Built differently
+
+- There is no `CurrentActor`. `SystemActor.find()` answers the one question the callers had, and the method on `TenantScope` is `runAsSystem`, with no result to return.
+- The sweep is an interface of its own, `ApprovalSweep`, and not a method of `Approvals`: the approval handlers are beans that `Approvals` needs, and EOD's handler would have needed `Approvals` back. For the same reason the checks before a start are in `EodStartCheck`.
+- A start that waits ten seconds for a run which looks dead but is still working answers `EOD_ALREADY_RUNNING`.
+- The code was written in fewer, larger commits than the steps below, with most tests after the code they cover.
+- The database also refuses to move a business date back, because that would reopen a closed date's snapshot (R15). Two customer tests arranged an earlier date with an update; they now replace the row, with the same assertions.
+- The audit log refuses a record in the name of a System Actor from a thread that does not act as it.
+- R13 is proven in parts, not in one sequence: the lock of a working run is cut, and a replacement is refused while a step is at work; a run left by a dead process is replaced; and a replaced run that wakes up changes nothing. A working run whose lock connection breaks does show as interrupted, as listed under Risks.
+- If recording a failure fails too, as in a database outage, the run stays `RUNNING` without a lock. It shows as interrupted, and HQ runs the date again.
+- `BusinessDatesTests` lost the test that a tenant's inserted row belongs to it, because the application can no longer insert one. A test that it cannot takes its place.
+- The synthetic test subledger is `EodTest.Wadiah`, and `PostingsHeldIntegrationTests` is in `eod`, because it starts real runs.
+
 ## Order of work
 
 Write each step's tests first and see them fail. Each step is one commit that builds and passes its own tests.

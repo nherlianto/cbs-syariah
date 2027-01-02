@@ -1,9 +1,9 @@
-package id.cbs.syariah.eod.internal;
+package id.cbs.syariah.businessdate.internal;
 
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.table;
 
-import id.cbs.syariah.eod.BusinessDates;
+import id.cbs.syariah.businessdate.BusinessDates;
 import id.cbs.syariah.security.CurrentTenant;
 import java.time.LocalDate;
 import java.util.Optional;

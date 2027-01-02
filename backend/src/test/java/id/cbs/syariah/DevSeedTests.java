@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jayway.jsonpath.JsonPath;
 import id.cbs.syariah.branch.Branches;
-import id.cbs.syariah.eod.BusinessDates;
+import id.cbs.syariah.businessdate.BusinessDates;
 import id.cbs.syariah.security.StaffRole;
 import java.io.IOException;
 import java.nio.file.Files;

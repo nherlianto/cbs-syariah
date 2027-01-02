@@ -1,9 +1,10 @@
 package id.cbs.syariah.approval;
 
 import id.cbs.syariah.audit.AuditableAction;
-import id.cbs.syariah.eod.BusinessDates;
+import id.cbs.syariah.businessdate.BusinessDates;
 import id.cbs.syariah.security.CurrentTenant;
 import id.cbs.syariah.security.StaffUser;
+import id.cbs.syariah.security.SystemActor;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -39,6 +40,10 @@ class ApprovalContext {
         }
     }
 
+    String requireTenant() {
+        return currentTenant.require();
+    }
+
     LocalDate businessDate() {
         return businessDates.today();
     }
@@ -51,5 +56,11 @@ class ApprovalContext {
     void audit(String action, Long requestId, StaffUser actor, Map<String, Object> after) {
         events.publishEvent(new AuditableAction(action, SUBJECT_TYPE, requestId == null ? null : String.valueOf(requestId),
                 actor.tenantId(), actor.username(), actor.branchCode(), businessDate(), now(), null, after, requestId));
+    }
+
+    /** As above, for what happens to a request with no staff member acting. */
+    void audit(String action, long requestId, SystemActor actor, Map<String, Object> after) {
+        events.publishEvent(AuditableAction.bySystem(actor, action, SUBJECT_TYPE, String.valueOf(requestId), requireTenant(),
+                businessDate(), now(), after, requestId));
     }
 }

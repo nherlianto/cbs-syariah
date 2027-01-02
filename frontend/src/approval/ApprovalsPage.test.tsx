@@ -34,6 +34,14 @@ const customerUpdate = (changes: Partial<ReturnType<typeof person>> = { occupati
 const entityUpdate = (changes: Parameters<typeof company>[0], old: typeof changes = {}) =>
   entityApproval(changes, { kind: 'CUSTOMER_ENTITY_UPDATE', subjectId: '0000000001', before: { homeBranchCode: '002', ...company(old) } })
 const unknown = approval({ id: 44, kind: 'JURNAL_BALIK', subjectType: 'JOURNAL', subjectId: 'J1', after: { alasan: 'salah', rinci: { nilai: 5 } } })
+const eod = approval({
+  id: 45,
+  kind: 'EOD_RUN',
+  subjectType: 'BUSINESS_DATE',
+  subjectId: '2020-01-03',
+  before: { businessDate: '2020-01-03' },
+  after: { businessDate: '2020-01-03', nextBusinessDate: '2020-01-06' },
+})
 
 describe('the lists', () => {
   test.each([
@@ -194,7 +202,28 @@ describe('an opened request', () => {
   })
 })
 
-// Every kind that the backend has (CustomerKind, StaffApprovalHandler).
+describe('a request to close the day', () => {
+  test('shows both dates and says what approving does', async () => {
+    const api = await inbox('HQ', [eod], { 'POST /api/approvals/45/approve': { body: { ...eod, status: 'APPROVED' } } })
+    await openRequest(45)
+    expect(screen.getByRole('heading', { name: 'Tutup hari (EOD)' })).toBeVisible()
+    const row = (name: string) => screen.getByRole('cell', { name }).closest('tr')!
+    expect(row('Tanggal yang ditutup')).toHaveTextContent('3 Januari 2020')
+    expect(row('Tanggal berikutnya')).toHaveTextContent('6 Januari 2020')
+    expect(screen.queryByText('Atas nama')).toBeNull()
+
+    await press('Setujui')
+    const question = await screen.findByRole('dialog')
+    expect(question).toHaveTextContent('transaksi tidak dapat dibukukan')
+    expect(question).toHaveTextContent('tanggal bisnis menjadi 6 Januari 2020')
+    expect(question).not.toHaveTextContent('atas nama')
+    await press('Ya, setujui')
+    await waitFor(() => expect(api.to('POST /api/approvals/45/approve')).toHaveLength(1))
+    expect(await screen.findByText('Disetujui')).toBeVisible()
+  })
+})
+
+// Every kind that the backend has (CustomerKind, StaffApprovalHandler, EodRunHandler).
 describe.each([
   ['CUSTOMER_CREATE', 'Pendaftaran nasabah', true],
   ['CUSTOMER_CREATE_HIGH_RISK', 'Pendaftaran nasabah risiko tinggi', true],
@@ -206,8 +235,9 @@ describe.each([
   ['CUSTOMER_ENTITY_UPDATE_HIGH_RISK', 'Perubahan data badan usaha risiko tinggi', false],
   ['STAFF_MEMBER_CREATE', 'Penambahan staf', false],
   ['STAFF_MEMBER_UPDATE', 'Perubahan data staf', false],
+  ['EOD_RUN', 'Tutup hari (EOD)', false],
 ])('the kind %s', (kind, label, registration) => {
-  const source = kind.startsWith('STAFF') ? staffUpdate : kind.startsWith('CUSTOMER_ENTITY') ? entityUpdate({ phone: '0210000009' }) : customerUpdate()
+  const source = kind === 'EOD_RUN' ? eod : kind.startsWith('STAFF') ? staffUpdate : kind.startsWith('CUSTOMER_ENTITY') ? entityUpdate({ phone: '0210000009' }) : customerUpdate()
   const request = (changes = {}) => ({ ...source, id: 41, kind, before: kind.includes('UPDATE') ? source.before : null, ...changes })
 
   test('has its own name and can be decided', async () => {
@@ -462,6 +492,9 @@ describe('deciding', () => {
     [409, 'POSSIBLE_DUPLICATE', /mungkin orang yang sama/],
     [409, 'USERNAME_TAKEN', /Nama pengguna ini sudah dipakai/],
     [409, 'EMAIL_TAKEN', /Email ini sudah dipakai/],
+    [409, 'BUSINESS_DATE_CHANGED', /Tanggal bisnis sudah berubah/],
+    [409, 'EOD_ALREADY_RUNNING', /Tutup hari sedang berjalan/],
+    [409, 'POSTINGS_IN_PROGRESS', /transaksi yang sedang dibukukan/],
     [403, 'NOT_ALLOWED', /tidak berwenang/],
     [404, 'NOT_FOUND', /tidak ditemukan/],
     [502, 'OTHER_SYSTEM_FAILED', /Tidak ada yang berubah.*Aman untuk menyetujuinya lagi/],

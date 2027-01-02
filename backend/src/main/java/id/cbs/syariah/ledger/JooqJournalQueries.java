@@ -42,6 +42,7 @@ class JooqJournalQueries {
     private static final Field<Integer> J_TEMPLATE_VERSION = field(name("j", "template_version"), Integer.class);
     private static final Field<String> J_REFERENCE = field(name("j", "reference"), String.class);
     private static final Field<String> J_POSTED_BY = field(name("j", "posted_by"), String.class);
+    private static final Field<String> J_POSTED_BY_KIND = field(name("j", "posted_by_kind"), String.class);
 
     private static final Field<String> L_TENANT_ID = field(name("l", "tenant_id"), String.class);
     private static final Field<Long> L_JOURNAL_NUMBER = field(name("l", "journal_number"), Long.class);
@@ -87,7 +88,7 @@ class JooqJournalQueries {
 
         long total = dsl.fetchCount(dsl.select(J_NUMBER).from(J).where(condition));
         var journals = dsl.select(J_NUMBER, J_BUSINESS_DATE, J_POSTED_AT, J_TRANSACTION_TYPE, J_PRODUCT, J_TEMPLATE_VERSION,
-                        J_REFERENCE, J_POSTED_BY)
+                        J_REFERENCE, J_POSTED_BY, J_POSTED_BY_KIND)
                 .from(J)
                 .where(condition)
                 .orderBy(J_NUMBER.desc())
@@ -112,7 +113,7 @@ class JooqJournalQueries {
             return Optional.empty();
         }
         return dsl.select(J_NUMBER, J_BUSINESS_DATE, J_POSTED_AT, J_TRANSACTION_TYPE, J_PRODUCT, J_TEMPLATE_VERSION,
-                        J_REFERENCE, J_POSTED_BY)
+                        J_REFERENCE, J_POSTED_BY, J_POSTED_BY_KIND)
                 .from(J)
                 .where(J_NUMBER.eq(number))
                 .fetchOptional(JooqJournalQueries::toJournal)
@@ -143,6 +144,7 @@ class JooqJournalQueries {
 
     private static JournalView toJournal(Record r) {
         return new JournalView(r.get(J_NUMBER), r.get(J_BUSINESS_DATE), r.get(J_POSTED_AT).toInstant(), r.get(J_TRANSACTION_TYPE),
-                r.get(J_PRODUCT), r.get(J_TEMPLATE_VERSION), r.get(J_REFERENCE), r.get(J_POSTED_BY), List.of());
+                r.get(J_PRODUCT), r.get(J_TEMPLATE_VERSION), r.get(J_REFERENCE), r.get(J_POSTED_BY),
+                r.get(J_POSTED_BY_KIND), List.of());
     }
 }

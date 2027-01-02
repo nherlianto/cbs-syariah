@@ -99,7 +99,7 @@ export function ApprovalDetail({
         styles={{ label: { width: 260 } }}
         items={[
           { key: 'id', label: 'Nomor permintaan', children: approval.id },
-          { key: 'subject', label: 'Atas nama', children: subjectOf(approval) },
+          ...(kind?.consequence ? [] : [{ key: 'subject', label: 'Atas nama', children: subjectOf(approval) }]),
           { key: 'maker', label: 'Pembuat', children: approval.maker },
           { key: 'madeAt', label: 'Dibuat', children: formatDateTime(approval.madeAt) },
           { key: 'businessDate', label: 'Tanggal bisnis', children: formatDate(approval.businessDate) },
@@ -161,7 +161,8 @@ export function ApprovalDetail({
         cancelButtonProps={{ disabled: sending }}
         onCancel={() => !sending && setAsking(null)}
       >
-        {asking === 'approve' && `${kind?.label} atas nama ${subjectOf(approval)} langsung berlaku.`}
+        {asking === 'approve' &&
+          (kind?.consequence?.(approval.after) ?? `${kind?.label} atas nama ${subjectOf(approval)} langsung berlaku.`)}
         {asking === 'withdraw' && 'Permintaan yang ditarik tidak dapat diputuskan lagi.'}
         {asking === 'reject' && (
           <>

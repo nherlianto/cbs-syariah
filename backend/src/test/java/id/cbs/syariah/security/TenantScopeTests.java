@@ -317,4 +317,44 @@ class TenantScopeTests {
 
         assertThat(onTheOtherThread(this::visibleBranches)).isEmpty();
     }
+
+    // Acting as the system (issue #21, C2)
+
+    @Test
+    void theSystemActorIsKnownOnlyInsideItsScope() {
+        assertThat(SystemActor.find()).isEmpty();
+        scope.runAsSystem(B, SystemActor.EOD, () -> {
+            assertThat(SystemActor.find()).contains(SystemActor.EOD);
+            assertThat(visibleBranches()).containsExactly("Cabang B", "Pusat B");
+        });
+        assertThat(SystemActor.find()).isEmpty();
+        assertThatThrownBy(() -> scope.runAsSystem(B, SystemActor.EOD, () -> {
+            throw new IllegalArgumentException("uji");
+        })).hasMessage("uji");
+        assertThat(SystemActor.find()).isEmpty();
+        scope.runInTenant(B, () -> assertThat(SystemActor.find()).as("a tenant scope alone names nobody").isEmpty());
+    }
+
+    @Test
+    void nobodyWithALoginMayActAsTheSystem() {
+        Runnable asSystem = () -> scope.runAsSystem(A, SystemActor.EOD, () -> {
+            throw new AssertionError("must not run");
+        });
+        assertThatThrownBy(() -> callAs(STAFF_A, () -> {
+            asSystem.run();
+            return null;
+        })).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> callWith(new AnonymousAuthenticationToken("k", "anonim", AuthorityUtils.createAuthorityList("X")), () -> {
+            asSystem.run();
+            return null;
+        })).isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void theSystemsScopeDoesNotNest() {
+        scope.runAsSystem(A, SystemActor.EOD, () -> {
+            assertThatThrownBy(() -> scope.runInTenant(B, () -> {})).isInstanceOf(IllegalStateException.class);
+            assertThat(SystemActor.find()).contains(SystemActor.EOD);
+        });
+    }
 }

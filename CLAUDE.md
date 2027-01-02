@@ -42,7 +42,7 @@ Java 21, Spring Boot 4.1, Gradle (Kotlin DSL), Spring Modulith, PostgreSQL, Flyw
 backend/   one Spring Boot app; one package per module: ledger, customer, deposit,
            financing, profitsharing, teller, fee, shariagovernance, eod,
            reporting, migration, audit, security, branch, staff,
-           approval
+           approval, businessdate
 frontend/  React + TS back office (teller and back-office staff only)
 infra/     docker-compose (Postgres, Keycloak), images, deployment
 docs/      adr/ (decisions), sdlc.md (how work flows)
@@ -60,7 +60,7 @@ The `security` module's transaction manager runs `SET LOCAL app.tenant_id` at th
 
 A sensitive action goes through the `approval` module (ADR 0011): the owning module checks it, calls `Approvals.request(...)` in its transaction, and registers an `ApprovalHandler` for the kind, which applies the change when a checker approves. `staff` is the example to follow. When the record belongs to a branch, pass that branch in the request (`NewApprovalRequest.branchCode`), so that other branches never see it; `customer` is the example.
 
-Spring Batch is added together with the `eod` module, as `spring-boot-starter-batch-jdbc`, with its schema managed by Flyway rather than auto-initialised.
+EOD (ADR 0006) starts with `POST /api/eod/runs` and an approval; each run is a Spring Batch job whose steps are in `EodSteps`. A step runs in one transaction that first checks that its run is still the one at work, can be repeated, and fails only with an `EodStepFailedException` code, because Batch's tables (schema `batch`, managed by Flyway) have no tenant and must never hold a tenant's data. Work that acts as EOD enters `TenantScope.runAsSystem(tenantId, SystemActor.EOD, ...)`; `SystemAccessTests` lists who may. A product module that keeps a subledger provides a `SubledgerTotals` bean and its tenants' `control_account` rows, or EOD fails on the difference.
 
 ## Tenancy invariants
 

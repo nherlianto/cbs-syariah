@@ -22,14 +22,15 @@ public final class LedgerTestData {
 
     private LedgerTestData() {}
 
-    /** Removes every journal of every tenant, and the given tenants' counters, templates, accounts, branches and dates. */
+    /** Removes every journal, balance snapshot and EOD run of every tenant, and the given tenants' counters, templates, control accounts, accounts, branches and dates. */
     public static void reset(String... tenants) {
         var owner = TestDatabase.SHARED.owner();
-        owner.execute("truncate journal_line, journal");
+        owner.execute("truncate journal_line, journal, gl_balance_snapshot, eod_run");
         for (var tenant : tenants) {
             owner.execute("delete from journal_counter where tenant_id = ?", tenant);
             owner.execute("delete from journal_template_line where tenant_id = ?", tenant);
             owner.execute("delete from journal_template where tenant_id = ?", tenant);
+            owner.execute("delete from control_account where tenant_id = ?", tenant);
             owner.execute("delete from gl_account where tenant_id = ?", tenant);
             owner.execute("delete from branch where tenant_id = ?", tenant);
             owner.execute("delete from business_date where tenant_id = ?", tenant);

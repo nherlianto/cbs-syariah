@@ -213,6 +213,7 @@ class JournalApiIntegrationTests {
                 .andExpect(jsonPath("$.content[0].templateVersion").value(1))
                 .andExpect(jsonPath("$.content[0].reference").value("TAB/001"))
                 .andExpect(jsonPath("$.content[0].postedBy").value("ujja.teller2"))
+                .andExpect(jsonPath("$.content[0].postedByKind").value("STAFF"))
                 .andExpect(jsonPath("$.content[0].lines[0].lineNumber").value(1))
                 .andExpect(jsonPath("$.content[0].lines[0].role").value("CASH"))
                 .andExpect(jsonPath("$.content[0].lines[0].glAccountCode").value("101.02"))

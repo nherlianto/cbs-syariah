@@ -504,6 +504,7 @@ class LedgerPostingIntegrationTests {
         assertThat(journal.get("idempotency_key", String.class)).isEqualTo("k1");
         assertThat(journal.get("reference", String.class)).isEqualTo("TABUNGAN/0001/SETOR");
         assertThat(journal.get("posted_by", String.class)).isEqualTo("ujla.teller");
+        assertThat(journal.get("posted_by_kind", String.class)).isEqualTo("STAFF");
         assertThat(journal.get("line_count", Integer.class)).isEqualTo(4);
     }
 

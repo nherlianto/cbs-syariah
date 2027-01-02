@@ -1,5 +1,6 @@
 import { describeCustomer } from '../customer/labels.ts'
 import { describeEntity } from '../customer/entity/labels.ts'
+import { formatDate } from '../format.ts'
 import { flatten, rawText, type Section, type Values } from '../values.ts'
 
 export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED'
@@ -46,6 +47,8 @@ type Kind = {
   isRegistration?: boolean
   /** The values are an entity's, and not a person's. */
   isEntity?: boolean
+  /** What approving does, for a kind that is not about a person or an entity. */
+  consequence?: (values: Values) => string
 }
 
 /** Shown as warnings above the values, in words. */
@@ -74,6 +77,18 @@ const describeStaff = (values: Values): Section[] => [
   },
 ]
 
+const EOD_LABELS: Record<string, string> = { businessDate: 'Tanggal yang ditutup', nextBusinessDate: 'Tanggal berikutnya' }
+const describeEod = (values: Values): Section[] => [
+  {
+    title: 'Tutup hari',
+    lines: [...flatten(values)].map(([path, value]) => ({
+      path,
+      label: EOD_LABELS[path] ?? path,
+      text: path in EOD_LABELS && typeof value === 'string' ? formatDate(value) : rawText(value),
+    })),
+  },
+]
+
 const KINDS: Record<string, Kind> = {
   CUSTOMER_CREATE: { label: 'Pendaftaran nasabah', describe: describeRequestedCustomer, isRegistration: true },
   CUSTOMER_CREATE_HIGH_RISK: { label: 'Pendaftaran nasabah risiko tinggi', describe: describeRequestedCustomer, isRegistration: true },
@@ -85,6 +100,12 @@ const KINDS: Record<string, Kind> = {
   CUSTOMER_ENTITY_UPDATE_HIGH_RISK: { ...entityKind, label: 'Perubahan data badan usaha risiko tinggi' },
   STAFF_MEMBER_CREATE: { label: 'Penambahan staf', describe: describeStaff },
   STAFF_MEMBER_UPDATE: { label: 'Perubahan data staf', describe: describeStaff },
+  EOD_RUN: {
+    label: 'Tutup hari (EOD)',
+    describe: describeEod,
+    consequence: (values) =>
+      `Tutup hari langsung berjalan. Selama berjalan, transaksi tidak dapat dibukukan. Setelah selesai, tanggal bisnis menjadi ${formatDate(String(values.nextBusinessDate))}.`,
+  },
 }
 
 /** Undefined for a kind that these screens do not know yet: it can be read, and not decided. */

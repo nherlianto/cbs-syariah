@@ -37,12 +37,16 @@ class TenancyTests {
             "gl_account", "journal_template", "journal_template_line", "journal_counter", "journal", "journal_line",
             "approval_request", "approval_setting",
             "customer", "customer_risk_level", "customer_counter",
-            "customer_entity", "customer_entity_licence", "customer_entity_owner", "customer_entity_person");
+            "customer_entity", "customer_entity_licence", "customer_entity_owner", "customer_entity_person",
+            "eod_run", "gl_balance_snapshot", "control_account");
+    /** Spring Batch's own tables, the one exception to ADR 0008 (issue #21, C4): they hold no tenant's data. */
+    static final List<String> BATCH_TABLES = List.of("batch_job_instance", "batch_job_execution",
+            "batch_job_execution_params", "batch_job_execution_context", "batch_step_execution", "batch_step_execution_context");
     /** How many rows of each table the setup seeds for tenant A, in the order of {@link #TENANT_TABLES}. */
-    static final List<Integer> SEEDED_ROWS = List.of(1, 1, 1, 1, 2, 1, 2, 1, 1, 2, 1, 1, 2, 1, 1, 1, 1, 1, 1);
+    static final List<Integer> SEEDED_ROWS = List.of(1, 1, 1, 1, 2, 1, 2, 1, 1, 2, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1);
     static final List<Integer> NO_ROWS = TENANT_TABLES.stream().map(t -> 0).toList();
     /** Append-only tables, which even their owner can only clear whole. */
-    static final List<String> APPEND_ONLY_TABLES = List.of("audit_record", "journal_line", "journal");
+    static final List<String> APPEND_ONLY_TABLES = List.of("audit_record", "journal_line", "journal", "gl_balance_snapshot");
     static final StaffUser STAFF_A = staff("ujia", "ujia.teller1", "001", StaffRole.TELLER);
     static final StaffUser STAFF_B = staff("ujib", "ujib.teller1", "001", StaffRole.TELLER);
 
@@ -103,6 +107,11 @@ class TenancyTests {
                 + " values ('ujia', '0000000002', 1, 'PERSON', 'Orang Uji', '0001010101800001', 100)");
         owner.execute("insert into customer_entity_person (tenant_id, cif_number, sequence, nik, full_name, birth_date, pep_status,"
                 + " position) values ('ujia', '0000000002', 1, '0001010101800001', 'Orang Uji', date '1980-01-01', 'NONE', 'Direktur')");
+        owner.execute("insert into eod_run (tenant_id, business_date, next_business_date, status, started_at, approval_request_id)"
+                + " values ('ujia', date '2020-01-02', date '2020-01-03', 'RUNNING', now(), 1)");
+        owner.execute("insert into gl_balance_snapshot (tenant_id, business_date, gl_account_code, branch_code, balance)"
+                + " values ('ujia', date '2020-01-02', '101.02', '001', 100)");
+        owner.execute("insert into control_account (tenant_id, product, gl_account_code) values ('ujia', 'TABUNGAN_WADIAH', '210.01')");
         // A journal and its lines commit together, or the database rejects the journal.
         owner.transaction(t -> {
             t.dsl().execute("insert into journal (tenant_id, number, business_date, posted_at, transaction_type, product,"
@@ -282,7 +291,7 @@ class TenancyTests {
                                          || pg_get_expr(p.polwithcheck, p.polrelid))
                         from pg_policy p where p.polrelid = c.oid) as policies
                 from pg_class c join pg_namespace n on n.oid = c.relnamespace
-                where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_toast%'
+                where n.nspname not in ('pg_catalog', 'information_schema', 'batch') and n.nspname not like 'pg\\_toast%'
                   and c.relkind in ('r', 'p', 'v', 'm', 'f')
                   and (has_table_privilege(?, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
                        or has_any_column_privilege(?, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'))""",
@@ -298,6 +307,12 @@ class TenancyTests {
             assertThat(t.get("policies", String[].class)).as("%s policies", table).containsExactly(
                     "tenant_isolation:((tenant_id)::text = (current_tenant_id())::text):((tenant_id)::text = (current_tenant_id())::text)");
         });
+    }
+
+    @Test
+    void theBatchSchemaHoldsOnlySpringBatchsOwnTables() {
+        assertThat(owner.fetch("select tablename from pg_tables where schemaname = 'batch'").getValues(0, String.class))
+                .containsExactlyInAnyOrderElementsOf(BATCH_TABLES);
     }
 
     @Test
