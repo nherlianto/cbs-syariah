@@ -56,29 +56,38 @@ class BusinessDatesTests {
         owner.execute("delete from business_date where tenant_id in ('ujia', 'ujib')");
     }
 
+    /** As onboarding does: the application cannot create a business date itself (issue #21). */
+    void arrange(String tenant, LocalDate date) {
+        owner.execute("insert into business_date (tenant_id, business_date) values (?, ?)", tenant, date);
+    }
+
     void writeAs(StaffUser staff, String sql, Object... bindings) {
         callAs(staff, () -> tx.execute(s -> dsl.execute(sql, bindings)));
     }
 
     @Test
     void todayIsTheCurrentTenantsBusinessDate() {
-        writeAs(STAFF_A, "insert into business_date (business_date) values (?)", DATE_A);
-        writeAs(STAFF_B, "insert into business_date (business_date) values (?)", DATE_B);
+        arrange("ujia", DATE_A);
+        arrange("ujib", DATE_B);
 
         assertThat(callAs(STAFF_A, businessDates::today)).isEqualTo(DATE_A);
         assertThat(callAs(STAFF_B, businessDates::today)).isEqualTo(DATE_B);
     }
 
     @Test
-    void theRowWrittenUnderATenantBelongsToThatTenant() {
-        writeAs(STAFF_A, "insert into business_date (business_date) values (?)", DATE_A);
+    void theApplicationCannotCreateOrDeleteABusinessDate() {
+        arrange("ujia", DATE_A);
 
-        assertThat(owner.fetchValue("select tenant_id from business_date where business_date = ?", DATE_A)).isEqualTo("ujia");
+        assertThatThrownBy(() -> writeAs(STAFF_B, "insert into business_date (business_date) values (?)", DATE_B))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("permission denied");
+        assertThatThrownBy(() -> writeAs(STAFF_A, "delete from business_date"))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("permission denied");
+        assertThat(callAs(STAFF_A, businessDates::today)).isEqualTo(DATE_A);
     }
 
     @Test
     void anotherTenantCannotReadIt() {
-        writeAs(STAFF_A, "insert into business_date (business_date) values (?)", DATE_A);
+        arrange("ujia", DATE_A);
 
         assertThatThrownBy(() -> callAs(STAFF_B, businessDates::today)).isInstanceOf(IllegalStateException.class);
         int visible = callAs(STAFF_B, () -> tx.execute(s -> dsl.fetchCount(org.jooq.impl.DSL.table("business_date"))));
@@ -87,14 +96,14 @@ class BusinessDatesTests {
 
     @Test
     void anotherTenantCannotChangeIt() {
-        writeAs(STAFF_A, "insert into business_date (business_date) values (?)", DATE_A);
+        arrange("ujia", DATE_A);
 
         int updated = callAs(STAFF_B, () -> tx.execute(s -> dsl.execute(
                 "update business_date set business_date = ? where tenant_id = 'ujia'", DATE_B)));
-        int deleted = callAs(STAFF_B, () -> tx.execute(s -> dsl.execute("delete from business_date where tenant_id = 'ujia'")));
+        assertThatThrownBy(() -> writeAs(STAFF_B, "delete from business_date where tenant_id = 'ujia'"))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("permission denied");
 
         assertThat(updated).isZero();
-        assertThat(deleted).isZero();
         assertThat(callAs(STAFF_A, businessDates::today)).isEqualTo(DATE_A);
     }
 
@@ -103,8 +112,8 @@ class BusinessDatesTests {
         assertThatThrownBy(() -> writeAs(STAFF_B,
                         "insert into business_date (tenant_id, business_date) values ('ujia', ?)", DATE_B))
                 .isInstanceOf(DataAccessException.class)
-                .rootCause().hasMessageContaining("row-level security");
-        writeAs(STAFF_B, "insert into business_date (business_date) values (?)", DATE_B);
+                .rootCause().hasMessageContaining("permission denied");
+        arrange("ujib", DATE_B);
         assertThatThrownBy(() -> writeAs(STAFF_B, "update business_date set tenant_id = 'ujia'"))
                 .isInstanceOf(DataAccessException.class)
                 .rootCause().hasMessageContaining("row-level security");
@@ -117,7 +126,7 @@ class BusinessDatesTests {
 
     @Test
     void withoutATenantFindFails() {
-        writeAs(STAFF_A, "insert into business_date (business_date) values (?)", DATE_A);
+        arrange("ujia", DATE_A);
 
         assertThatThrownBy(businessDates::find).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> callAsPlatformOperator("platform.op1", businessDates::find))
@@ -126,7 +135,7 @@ class BusinessDatesTests {
 
     @Test
     void findIsEmptyForATenantWithNoBusinessDate() {
-        writeAs(STAFF_A, "insert into business_date (business_date) values (?)", DATE_A);
+        arrange("ujia", DATE_A);
 
         assertThat(callAs(STAFF_A, businessDates::find)).contains(DATE_A);
         assertThat(callAs(STAFF_B, businessDates::find)).isEmpty();
@@ -134,8 +143,8 @@ class BusinessDatesTests {
 
     @Test
     void insideAScopeTodayIsThatTenantsBusinessDate() {
-        writeAs(STAFF_A, "insert into business_date (business_date) values (?)", DATE_A);
-        writeAs(STAFF_B, "insert into business_date (business_date) values (?)", DATE_B);
+        arrange("ujia", DATE_A);
+        arrange("ujib", DATE_B);
 
         assertThat(tenantScope.callInTenant("ujia", businessDates::today)).isEqualTo(DATE_A);
         assertThat(tenantScope.callInTenant("ujib", businessDates::today)).isEqualTo(DATE_B);
@@ -143,7 +152,7 @@ class BusinessDatesTests {
 
     @Test
     void withoutATenantThereIsNoBusinessDate() {
-        writeAs(STAFF_A, "insert into business_date (business_date) values (?)", DATE_A);
+        arrange("ujia", DATE_A);
 
         assertThatThrownBy(businessDates::today).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> callAsPlatformOperator("platform.op1", businessDates::today))

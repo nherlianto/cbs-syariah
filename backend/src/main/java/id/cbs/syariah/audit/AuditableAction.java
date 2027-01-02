@@ -1,5 +1,6 @@
 package id.cbs.syariah.audit;
 
+import id.cbs.syariah.security.SystemActor;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Map;
@@ -23,9 +24,9 @@ import java.util.Objects;
  * @param subjectId the record's id, or {@code null} for actions on many records such as a listing
  * @param tenantId the tenant the staff member who acted belongs to; it must be the transaction's
  *     tenant, or row-level security rejects the record and with it the action
- * @param username the staff member who acted, or the Platform Operator who onboarded the tenant
- * @param branchCode that staff member's branch; {@code null} exactly when a Platform Operator acted,
- *     since Platform Operators belong to no tenant or branch
+ * @param username the staff member who acted, the Platform Operator who onboarded the tenant, or the name
+ *     of the {@link SystemActor}
+ * @param branchCode that staff member's branch; {@code null} exactly when no staff member acted
  * @param businessDate that tenant's business date when it happened
  * @param occurredAt the wall-clock time when it happened
  * @param before the subject's relevant fields before a change, or {@code null} where nothing changed
@@ -33,7 +34,7 @@ import java.util.Objects;
  * @param after the subject's relevant fields after a change, the criteria of a search, or {@code null}
  * @param approvalRequestId the Approval Request (ADR 0011) whose approval applied this action, or that
  *     this action made, decided or expired; {@code null} when there is none
- * @param actorKind who acted: a staff member of the tenant, or a Platform Operator onboarding it
+ * @param actorKind who acted: a staff member of the tenant, a Platform Operator onboarding it, or the system
  */
 public record AuditableAction(
         String action,
@@ -52,10 +53,11 @@ public record AuditableAction(
     /** What a secret's value is replaced with. */
     public static final String REDACTED = "[REDACTED]";
 
-    /** Who acted. Only a Platform Operator's action has no branch. */
+    /** Who acted. Only a staff member's action has a branch. */
     public enum ActorKind {
         STAFF,
-        PLATFORM_OPERATOR
+        PLATFORM_OPERATOR,
+        SYSTEM
     }
 
     public AuditableAction {
@@ -67,7 +69,7 @@ public record AuditableAction(
         if (actorKind == ActorKind.STAFF) {
             Objects.requireNonNull(branchCode, "branchCode");
         } else if (branchCode != null) {
-            throw new IllegalArgumentException("A Platform Operator's action has no branch");
+            throw new IllegalArgumentException("Only a staff member's action has a branch");
         }
         Objects.requireNonNull(businessDate, "businessDate");
         Objects.requireNonNull(occurredAt, "occurredAt");
@@ -89,6 +91,13 @@ public record AuditableAction(
             Map<String, Object> after) {
         return new AuditableAction(action, subjectType, subjectId, tenantId, username, null, businessDate, occurredAt,
                 before, after, null, ActorKind.PLATFORM_OPERATOR);
+    }
+
+    /** The action of a process with no staff member, such as EOD, which has no branch (issue #21). */
+    public static AuditableAction bySystem(SystemActor actor, String action, String subjectType, String subjectId,
+            String tenantId, LocalDate businessDate, Instant occurredAt, Map<String, Object> after, Long approvalRequestId) {
+        return new AuditableAction(action, subjectType, subjectId, tenantId, actor.name(), null, businessDate, occurredAt,
+                null, after, approvalRequestId, ActorKind.SYSTEM);
     }
 
     /** Leaves out the values and the subject, which may be customer data. */

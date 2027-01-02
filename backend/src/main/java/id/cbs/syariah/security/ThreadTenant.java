@@ -14,6 +14,9 @@ final class ThreadTenant {
     /** Not inheritable: work handed to another thread must name its tenant again. */
     private static final ThreadLocal<String> EXPLICIT = new ThreadLocal<>();
 
+    /** Set only together with {@link #EXPLICIT}, and as little inherited. */
+    private static final ThreadLocal<SystemActor> SYSTEM_ACTOR = new ThreadLocal<>();
+
     private ThreadTenant() {}
 
     /**
@@ -28,6 +31,22 @@ final class ThreadTenant {
             requireSame(staffTenant.get(), explicit.get());
         }
         return staffTenant.or(() -> explicit);
+    }
+
+    static Optional<SystemActor> systemActor() {
+        return Optional.ofNullable(SYSTEM_ACTOR.get());
+    }
+
+    /** As {@link #callIn}, with {@code actor} as the one who acts. */
+    static <T> T callIn(String tenantId, SystemActor actor, Supplier<T> action) {
+        return callIn(tenantId, () -> {
+            SYSTEM_ACTOR.set(actor);
+            try {
+                return action.get();
+            } finally {
+                SYSTEM_ACTOR.remove();
+            }
+        });
     }
 
     /** Runs the action with {@code tenantId} as the thread's explicit tenant, and clears it afterwards. */

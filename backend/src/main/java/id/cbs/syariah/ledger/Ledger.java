@@ -13,7 +13,7 @@ public interface Ledger {
      * the tenant's current business date gives each role its side and GL account; the caller never
      * names a GL account. When the lines fall in more than one branch, RAK lines are added so that each
      * branch balances. The journal carries the business date, the wall-clock time, the template
-     * version, the reference and the acting staff member, and takes the tenant's next journal number.
+     * version, the reference and who acted, and takes the tenant's next journal number.
      *
      * <p>Posting again with an idempotency key the tenant has already used, with the same transaction
      * type, product, reference and amounts by role and branch, returns that journal's number and posts
@@ -38,7 +38,10 @@ public interface Ledger {
      * @throws PostingRejectedException when an amount is not positive, there is no template in force, a
      *     role is not in the template, a branch is unknown, RAK is needed but not configured, or the key
      *     was used for a different posting; nothing is posted
-     * @throws IllegalStateException when the transaction has no tenant, or no staff member is acting
+     * @throws PostingsHeldException when EOD is closing the tenant's business date, or closed it since this
+     *     posting read it; nothing is posted. Only EOD itself posts then, on the date being closed
+     * @throws IllegalStateException when the transaction has no tenant, or neither a staff member nor EOD is
+     *     acting
      * @throws org.springframework.transaction.IllegalTransactionStateException when called outside a
      *     transaction
      */

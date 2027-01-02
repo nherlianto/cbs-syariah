@@ -85,7 +85,7 @@ class JooqAuditRecords {
             condition = condition.and(BUSINESS_DATE.le(query.to()));
         }
         long total = dsl.fetchCount(AUDIT_RECORD, condition);
-        var content = dsl.select(ID, TENANT_ID, USERNAME, BRANCH_CODE, BUSINESS_DATE, OCCURRED_AT, ACTION, SUBJECT_TYPE,
+        var content = dsl.select(ID, TENANT_ID, USERNAME, ACTOR_KIND, BRANCH_CODE, BUSINESS_DATE, OCCURRED_AT, ACTION, SUBJECT_TYPE,
                         SUBJECT_ID, BEFORE, AFTER, APPROVAL_REQUEST_ID)
                 .from(AUDIT_RECORD)
                 .where(condition)
@@ -101,6 +101,7 @@ class JooqAuditRecords {
                 r.get(ID),
                 r.get(TENANT_ID),
                 r.get(USERNAME),
+                r.get(ACTOR_KIND),
                 r.get(BRANCH_CODE),
                 r.get(BUSINESS_DATE),
                 r.get(OCCURRED_AT).toInstant(),

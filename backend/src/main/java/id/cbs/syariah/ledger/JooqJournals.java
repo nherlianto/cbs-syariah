@@ -37,6 +37,7 @@ class JooqJournals {
     private static final Field<String> IDEMPOTENCY_KEY = field("idempotency_key", String.class);
     private static final Field<String> REFERENCE = field("reference", String.class);
     private static final Field<String> POSTED_BY = field("posted_by", String.class);
+    private static final Field<String> POSTED_BY_KIND = field("posted_by_kind", String.class);
     private static final Field<Integer> LINE_COUNT = field("line_count", Integer.class);
     private static final Field<Long> JOURNAL_NUMBER = field("journal_number", Long.class);
     private static final Field<Integer> LINE_NUMBER = field("line_number", Integer.class);
@@ -56,7 +57,7 @@ class JooqJournals {
     /** A journal to insert, with its lines. */
     record NewJournal(
             long number, LocalDate businessDate, Instant postedAt, JournalTemplate template, String idempotencyKey,
-            String reference, String postedBy, List<JournalLine> lines) {}
+            String reference, String postedBy, boolean postedBySystem, List<JournalLine> lines) {}
 
     private final DSLContext dsl;
 
@@ -107,6 +108,7 @@ class JooqJournals {
                 .set(IDEMPOTENCY_KEY, journal.idempotencyKey())
                 .set(REFERENCE, journal.reference())
                 .set(POSTED_BY, journal.postedBy())
+                .set(POSTED_BY_KIND, journal.postedBySystem() ? "SYSTEM" : "STAFF")
                 .set(LINE_COUNT, journal.lines().size())
                 .execute();
         // One statement, so the database checks the whole journal once (journal_line_balanced).

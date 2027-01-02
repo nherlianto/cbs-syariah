@@ -9,6 +9,7 @@ import java.util.List;
 /**
  * A posted journal as {@code GET /api/journals} returns it, with only the lines the caller may see.
  *
+ * @param postedByKind {@code STAFF}, or {@code SYSTEM} for a journal EOD posted
  * @param lines in line number order; for branch staff only their own branch's lines
  */
 record JournalView(
@@ -20,6 +21,7 @@ record JournalView(
         int templateVersion,
         String reference,
         String postedBy,
+        String postedByKind,
         List<Line> lines) {
 
     JournalView {
@@ -28,7 +30,7 @@ record JournalView(
 
     JournalView withLines(List<Line> visibleLines) {
         return new JournalView(number, businessDate, postedAt, transactionType, product, templateVersion, reference, postedBy,
-                visibleLines);
+                postedByKind, visibleLines);
     }
 
     /**

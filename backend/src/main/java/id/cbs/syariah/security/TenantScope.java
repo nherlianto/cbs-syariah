@@ -1,5 +1,6 @@
 package id.cbs.syariah.security;
 
+import java.util.Objects;
 import java.util.function.Supplier;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -29,6 +30,22 @@ public final class TenantScope {
             throw new AccessDeniedException("Only work with no login, or staff of the tenant, may enter a tenant scope");
         }
         return ThreadTenant.callIn(tenantId, action);
+    }
+
+    /**
+     * Runs the action as a named process of the system, inside one tenant. Only then can work with no staff
+     * member post journals or write audit records, which name {@code actor}. Only a thread with no
+     * authentication at all may do this; a staff member acts under their own name.
+     */
+    public void runAsSystem(String tenantId, SystemActor actor, Runnable action) {
+        Objects.requireNonNull(actor, "actor");
+        if (SecurityContextHolder.getContext().getAuthentication() != null) {
+            throw new AccessDeniedException("Only work with no login may act as the system");
+        }
+        ThreadTenant.callIn(tenantId, actor, () -> {
+            action.run();
+            return null;
+        });
     }
 
     /** As {@link #callInTenant}, for an action with no result. */
