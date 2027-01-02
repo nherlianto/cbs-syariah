@@ -3,16 +3,17 @@ package id.cbs.syariah.customer;
 import id.cbs.syariah.approval.ApprovalHandler;
 import id.cbs.syariah.approval.ApprovalRequest;
 import id.cbs.syariah.security.StaffUser;
+import java.util.function.BiConsumer;
 
 /** Applies one {@link CustomerKind}; {@link CustomerConfig} registers one for each. */
 class CustomerApprovalHandler implements ApprovalHandler {
 
     private final CustomerKind kind;
-    private final CustomerRegister register;
+    private final BiConsumer<ApprovalRequest, StaffUser> change;
 
-    CustomerApprovalHandler(CustomerKind kind, CustomerRegister register) {
+    CustomerApprovalHandler(CustomerKind kind, BiConsumer<ApprovalRequest, StaffUser> change) {
         this.kind = kind;
-        this.register = register;
+        this.change = change;
     }
 
     @Override
@@ -27,9 +28,6 @@ class CustomerApprovalHandler implements ApprovalHandler {
 
     @Override
     public void apply(ApprovalRequest request, StaffUser checker) {
-        switch (kind) {
-            case CUSTOMER_CREATE, CUSTOMER_CREATE_HIGH_RISK -> register.register(request, checker);
-            case CUSTOMER_UPDATE, CUSTOMER_UPDATE_HIGH_RISK -> register.change(request, checker);
-        }
+        change.accept(request, checker);
     }
 }

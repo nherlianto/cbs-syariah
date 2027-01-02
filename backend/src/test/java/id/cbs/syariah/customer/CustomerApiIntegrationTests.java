@@ -88,6 +88,8 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
 
         var answer = view(TELLER, FIRST).andExpect(status().isOk())
                 .andExpect(jsonPath("$.cifNumber").value(FIRST))
+                .andExpect(jsonPath("$.customerType").value("INDIVIDUAL"))
+                .andExpect(jsonPath("$.length()").value(4))
                 .andExpect(jsonPath("$.homeBranchCode").value("002"))
                 .andReturn().getResponse().getContentAsString();
 
@@ -277,37 +279,6 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         assertThat(approvedAtOnce(first, second)).containsExactlyInAnyOrder(200, 409);
 
         assertThat(customers("ujia")).isOne();
-    }
-
-    /**
-     * The answers to approving both, where neither may pass the tenant's counter row until both have
-     * reached it. Without the lock there, both would already have checked for duplicates by then.
-     */
-    List<Integer> approvedAtOnce(long first, long second) throws Exception {
-        owner.execute("insert into customer_counter (tenant_id, last_number) values ('ujia', 0) on conflict do nothing");
-        var executor = Executors.newFixedThreadPool(2);
-        try {
-            var answers = owner.transactionResult(t -> {
-                t.dsl().execute("select * from customer_counter where tenant_id = 'ujia' for update");
-                var approvals = List.of(first, second).stream().map(id -> executor.submit(
-                        () -> act(SUPERVISOR, id, "approve").andReturn().getResponse().getStatus())).toList();
-                awaitLockWaits(2);
-                return approvals;
-            });
-            return List.of(answers.get(0).get(30, TimeUnit.SECONDS), answers.get(1).get(30, TimeUnit.SECONDS));
-        } finally {
-            executor.shutdownNow();
-        }
-    }
-
-    void awaitLockWaits(int waiting) throws InterruptedException {
-        for (int i = 0; i < 200; i++) {
-            if ((Long) owner.fetchValue("select count(*) from pg_stat_activity where wait_event_type = 'Lock'") == waiting) {
-                return;
-            }
-            Thread.sleep(25);
-        }
-        throw new AssertionError("not " + waiting + " waiting for a lock");
     }
 
     /** The unique key catches what slips past the check, and the number that the approval took is used again. */
@@ -686,7 +657,7 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         var teller = staff("ujia", "ujia.teller9", "001", StaffRole.TELLER);
 
         assertThat(callAs(teller, () -> customers.find(FIRST)))
-                .contains(new CustomerSummary(FIRST, "Nasabah Uji 1", "002", RiskLevel.LOW));
+                .contains(new CustomerSummary(FIRST, CustomerType.INDIVIDUAL, "Nasabah Uji 1", "002", RiskLevel.LOW));
         assertThat(callAs(teller, () -> customers.find(SECOND))).isEmpty();
     }
 

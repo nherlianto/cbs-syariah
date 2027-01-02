@@ -6,8 +6,14 @@ import java.util.List;
 /** One page of a search, in name order. */
 record CustomerPage(List<Row> content, int page, int size, long totalElements) {
 
-    /** @param nik masked, all but the last 4 digits */
-    record Row(String cifNumber, String fullName, LocalDate birthDate, String nik, String homeBranchCode, RiskLevel riskLevel) {
+    /**
+     * @param birthDate of an individual
+     * @param nik of an individual; masked, all but the last 4 digits
+     * @param legalForm of an entity
+     * @param npwp of an entity; masked like the NIK
+     */
+    record Row(String cifNumber, CustomerType customerType, String fullName, LocalDate birthDate, String nik, LegalForm legalForm,
+            String npwp, String homeBranchCode, RiskLevel riskLevel) {
 
         /** Prints no customer data. */
         @Override
@@ -20,7 +26,7 @@ record CustomerPage(List<Row> content, int page, int size, long totalElements) {
         content = List.copyOf(content);
     }
 
-    static String maskNik(String nik) {
-        return "*".repeat(nik.length() - 4) + nik.substring(nik.length() - 4);
+    static String mask(String number) {
+        return number == null ? null : "*".repeat(number.length() - 4) + number.substring(number.length() - 4);
     }
 }

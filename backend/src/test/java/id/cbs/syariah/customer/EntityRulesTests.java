@@ -282,7 +282,7 @@ class EntityRulesTests {
         var person = data.people().get(0);
 
         for (var printed : List.of(data, data.licences(), data.owners(), data.people(), person.management(), person.representative(),
-                person.beneficialOwner())) {
+                person.beneficialOwner(), new Entity("0000000001", "002", data), new EntitySubmission(data, null))) {
             assertThat(printed.toString()).doesNotContain("Uji").doesNotContain(DIRECTOR).doesNotContain(nik(7002)).doesNotContain("0210000000");
         }
     }

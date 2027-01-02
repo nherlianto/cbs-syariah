@@ -28,29 +28,33 @@ import org.jooq.Record;
 import org.jooq.Table;
 import org.springframework.stereotype.Repository;
 
-/** The customer module's tables, of the current tenant only (row-level security). */
+/**
+ * The current tenant's customers (row-level security): individuals, and what they share with the entities of
+ * {@link JooqEntities}, which are the number sequence, the risk levels and the search.
+ */
 @Repository
 class JooqCustomers {
 
     /** Who asked for and approved a change, for the history of risk levels. */
     record Approved(long approvalRequestId, String maker, String checker, LocalDate businessDate, Instant at) {}
 
-    private static final Table<Record> CUSTOMER = table("customer");
-    private static final Field<String> CIF_NUMBER = column("cif_number", String.class);
-    private static final Field<String> HOME_BRANCH_CODE = column("home_branch_code", String.class);
+    static final Table<Record> CUSTOMER = table(name("customer"));
+    static final Field<String> CIF_NUMBER = column("cif_number", String.class);
+    static final Field<String> CUSTOMER_TYPE = column("customer_type", String.class);
+    static final Field<String> HOME_BRANCH_CODE = column("home_branch_code", String.class);
     private static final Field<String> NIK = column("nik", String.class);
-    private static final Field<String> FULL_NAME = column("full_name", String.class);
+    static final Field<String> FULL_NAME = column("full_name", String.class);
     private static final Field<LocalDate> BIRTH_DATE = column("birth_date", LocalDate.class);
     private static final Field<String> MOTHER_MAIDEN_NAME = column("mother_maiden_name", String.class);
 
-    private static final Table<Record> RISK_LEVEL = table("customer_risk_level");
+    static final Table<Record> RISK_LEVEL = table("customer_risk_level");
     private static final Field<Integer> SEQUENCE = field("customer_risk_level.sequence", Integer.class);
-    private static final Field<String> LEVEL = field("customer_risk_level.level", String.class);
-    private static final Field<String> RISK_REASON = field("customer_risk_level.reason", String.class);
+    static final Field<String> LEVEL = field("customer_risk_level.level", String.class);
+    static final Field<String> RISK_REASON = field("customer_risk_level.reason", String.class);
     private static final Field<String> RISK_CIF_NUMBER = field("customer_risk_level.cif_number", String.class);
 
     /** The level in force is the last one. */
-    private static final Condition IN_FORCE = RISK_CIF_NUMBER.eq(CIF_NUMBER)
+    static final Condition IN_FORCE = RISK_CIF_NUMBER.eq(CIF_NUMBER)
             .and(SEQUENCE.eq(select(field("max(l.sequence)", Integer.class)).from("customer_risk_level l")
                     .where(field("l.cif_number", String.class).eq(CIF_NUMBER))));
 
@@ -64,6 +68,11 @@ class JooqCustomers {
                     "purpose_other", "pep_status").map(name -> column(name, String.class)),
             Stream.of(column("birth_date", LocalDate.class), column("yearly_income", BigDecimal.class),
                     column("net_worth", BigDecimal.class), column("acts_for_self", Boolean.class))).toList();
+
+    private static final Table<Record> ENTITY = table(name("customer_entity"));
+    private static final Field<String> ENTITY_CIF_NUMBER = field(name("customer_entity", "cif_number"), String.class);
+    private static final Field<String> LEGAL_FORM = field(name("customer_entity", "legal_form"), String.class);
+    private static final Field<String> NPWP = field(name("customer_entity", "npwp"), String.class);
 
     private static final Table<Record> COUNTER = table("customer_counter");
     private static final Field<Long> LAST_NUMBER = field("last_number", Long.class);
@@ -91,11 +100,12 @@ class JooqCustomers {
         return "%010d".formatted(number);
     }
 
+    /** The individual with this number. */
     Optional<Customer> find(String cifNumber) {
         return find(CIF_NUMBER.eq(cifNumber));
     }
 
-    /** The customer, unless it belongs to a branch closed to the staff member. */
+    /** The individual, unless it belongs to a branch closed to the staff member. */
     Optional<Customer> findVisibleTo(StaffUser staff, String cifNumber) {
         return find(CIF_NUMBER.eq(cifNumber).and(inBranchOpenTo(staff)));
     }
@@ -103,7 +113,7 @@ class JooqCustomers {
     private Optional<Customer> find(Condition condition) {
         return dsl.select(COLUMNS).select(LEVEL, RISK_REASON)
                 .from(CUSTOMER).join(RISK_LEVEL).on(IN_FORCE)
-                .where(condition)
+                .where(condition).and(CUSTOMER_TYPE.eq(CustomerType.INDIVIDUAL.name()))
                 .fetchOptional(JooqCustomers::toCustomer);
     }
 
@@ -119,7 +129,7 @@ class JooqCustomers {
                 exceptCifNumber);
     }
 
-    private List<CustomerMatch> matches(Condition condition, String exceptCifNumber) {
+    List<CustomerMatch> matches(Condition condition, String exceptCifNumber) {
         return dsl.select(CIF_NUMBER, HOME_BRANCH_CODE).from(CUSTOMER)
                 .where(condition).and(exceptCifNumber == null ? noCondition() : CIF_NUMBER.ne(exceptCifNumber))
                 .orderBy(CIF_NUMBER)
@@ -134,6 +144,9 @@ class JooqCustomers {
         if (search.nik() != null) {
             condition = condition.and(NIK.eq(search.nik()));
         }
+        if (search.npwp() != null) {
+            condition = condition.and(CIF_NUMBER.in(select(ENTITY_CIF_NUMBER).from(ENTITY).where(NPWP.eq(search.npwp()))));
+        }
         if (search.name() != null) {
             condition = condition.and(lower(FULL_NAME).like(lower(val(escapeLike(search.name()) + "%")), '\\'));
         }
@@ -141,14 +154,16 @@ class JooqCustomers {
             condition = condition.and(BIRTH_DATE.eq(search.birthDate()));
         }
         long total = dsl.fetchCount(CUSTOMER, condition);
-        var content = dsl.select(CIF_NUMBER, FULL_NAME, BIRTH_DATE, NIK, HOME_BRANCH_CODE, LEVEL)
+        var content = dsl.select(CIF_NUMBER, CUSTOMER_TYPE, FULL_NAME, BIRTH_DATE, NIK, LEGAL_FORM, NPWP, HOME_BRANCH_CODE, LEVEL)
                 .from(CUSTOMER).join(RISK_LEVEL).on(IN_FORCE)
+                .leftJoin(ENTITY).on(ENTITY_CIF_NUMBER.eq(CIF_NUMBER))
                 .where(condition)
                 .orderBy(lower(FULL_NAME), CIF_NUMBER)
                 .limit(size)
                 .offset((long) page * size)
-                .fetch(r -> new CustomerPage.Row(r.value1(), r.value2(), r.value3(), CustomerPage.maskNik(r.value4()), r.value5(),
-                        RiskLevel.valueOf(r.value6())));
+                .fetch(r -> new CustomerPage.Row(r.value1(), CustomerType.valueOf(r.value2()), r.value3(), r.value4(),
+                        CustomerPage.mask(r.value5()), r.value6() == null ? null : LegalForm.valueOf(r.value6()),
+                        CustomerPage.mask(r.value7()), r.value8(), RiskLevel.valueOf(r.value9())));
         return new CustomerPage(content, page, size, total);
     }
 
@@ -157,7 +172,7 @@ class JooqCustomers {
     }
 
     /** The branch rule of {@link StaffUser#canAccessBranch}. */
-    private static Condition inBranchOpenTo(StaffUser staff) {
+    static Condition inBranchOpenTo(StaffUser staff) {
         return staff.hasRole(StaffRole.HQ) ? noCondition() : HOME_BRANCH_CODE.eq(staff.branchCode());
     }
 
@@ -179,14 +194,19 @@ class JooqCustomers {
     }
 
     void addRiskLevel(String cifNumber, CustomerData data, Approved approved) {
+        addRiskLevel(cifNumber, data.riskLevel(), data.riskReason(), data.pepStatus(), approved);
+    }
+
+    /** @param pepStatus the one the level was given for */
+    void addRiskLevel(String cifNumber, RiskLevel level, String reason, PepStatus pepStatus, Approved approved) {
         int last = dsl.select(field("coalesce(max(sequence), 0)", Integer.class)).from(RISK_LEVEL)
                 .where(RISK_CIF_NUMBER.eq(cifNumber)).fetchSingle().value1();
         dsl.insertInto(RISK_LEVEL)
                 .set(field("cif_number"), cifNumber)
                 .set(field("sequence"), last + 1)
-                .set(field("level"), data.riskLevel().name())
-                .set(field("reason"), data.riskReason())
-                .set(field("pep_status"), data.pepStatus().name())
+                .set(field("level"), level.name())
+                .set(field("reason"), reason)
+                .set(field("pep_status"), pepStatus.name())
                 .set(field("business_date"), approved.businessDate())
                 .set(field("maker"), approved.maker())
                 .set(field("checker"), approved.checker())
@@ -211,10 +231,7 @@ class JooqCustomers {
         text(columns, "mobile_number", data.mobileNumber());
         text(columns, "email", data.email());
         text(columns, "occupation", data.occupation());
-        var employer = data.employer();
-        text(columns, "employer_name", employer == null ? null : employer.name());
-        text(columns, "employer_address", employer == null ? null : employer.address());
-        text(columns, "employer_phone", employer == null ? null : employer.phone());
+        employer(columns, data.employer());
         text(columns, "source_of_funds", data.sourceOfFunds().name());
         text(columns, "source_of_funds_other", data.sourceOfFundsOther());
         columns.put(field("yearly_income", BigDecimal.class), data.yearlyIncome());
@@ -226,7 +243,13 @@ class JooqCustomers {
         return columns;
     }
 
-    private static void address(Map<Field<?>, Object> columns, String prefix, Address address) {
+    static void employer(Map<Field<?>, Object> columns, Employer employer) {
+        text(columns, "employer_name", employer == null ? null : employer.name());
+        text(columns, "employer_address", employer == null ? null : employer.address());
+        text(columns, "employer_phone", employer == null ? null : employer.phone());
+    }
+
+    static void address(Map<Field<?>, Object> columns, String prefix, Address address) {
         text(columns, prefix + "_street", address == null ? null : address.street());
         text(columns, prefix + "_kelurahan", address == null ? null : address.kelurahan());
         text(columns, prefix + "_kecamatan", address == null ? null : address.kecamatan());
@@ -235,7 +258,7 @@ class JooqCustomers {
         text(columns, prefix + "_postal_code", address == null ? null : address.postalCode());
     }
 
-    private static void text(Map<Field<?>, Object> columns, String name, String value) {
+    static void text(Map<Field<?>, Object> columns, String name, String value) {
         columns.put(field(name, String.class), value);
     }
 
@@ -244,8 +267,7 @@ class JooqCustomers {
                 text(r, "birth_place"), Gender.valueOf(text(r, "gender")), MaritalStatus.valueOf(text(r, "marital_status")),
                 text(r, "nationality"), text(r, "mother_maiden_name"), toAddress(r, "address"), toAddress(r, "current"),
                 text(r, "mobile_number"), text(r, "email"), text(r, "occupation"),
-                text(r, "employer_name") == null ? null
-                        : new Employer(text(r, "employer_name"), text(r, "employer_address"), text(r, "employer_phone")),
+                toEmployer(r),
                 SourceOfFunds.valueOf(text(r, "source_of_funds")), text(r, "source_of_funds_other"),
                 r.get("yearly_income", BigDecimal.class), r.get("net_worth", BigDecimal.class), Purpose.valueOf(text(r, "purpose")),
                 text(r, "purpose_other"), r.get("acts_for_self", Boolean.class), PepStatus.valueOf(text(r, "pep_status")),
@@ -253,7 +275,12 @@ class JooqCustomers {
         return new Customer(text(r, "cif_number"), text(r, "home_branch_code"), data);
     }
 
-    private static Address toAddress(Record r, String prefix) {
+    static Employer toEmployer(Record r) {
+        return text(r, "employer_name") == null ? null
+                : new Employer(text(r, "employer_name"), text(r, "employer_address"), text(r, "employer_phone"));
+    }
+
+    static Address toAddress(Record r, String prefix) {
         return text(r, prefix + "_street") == null ? null
                 : new Address(text(r, prefix + "_street"), text(r, prefix + "_kelurahan"), text(r, prefix + "_kecamatan"),
                         text(r, prefix + "_city"), text(r, prefix + "_province"), text(r, prefix + "_postal_code"));
@@ -263,11 +290,11 @@ class JooqCustomers {
         return field(name("customer", name), type);
     }
 
-    private static String text(Record r, String name) {
+    static String text(Record r, String name) {
         return r.get(name, String.class);
     }
 
-    private static OffsetDateTime utc(Instant at) {
+    static OffsetDateTime utc(Instant at) {
         return OffsetDateTime.ofInstant(at, ZoneOffset.UTC);
     }
 }

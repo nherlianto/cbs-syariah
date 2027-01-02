@@ -233,7 +233,7 @@ class CustomerAccessTests extends CustomerApiTest {
     void withoutATenantOrInAnotherTenantsNameEveryOperationFails() {
         var teller = staff("ujia", "ujia.teller1", "002", StaffRole.TELLER);
         var submission = new CustomerSubmission(CustomerTestData.data(person(1)), null);
-        var search = new CustomerSearch(FIRST, null, null, null);
+        var search = new CustomerSearch(FIRST, null, null, null, null);
         for (Runnable operation : List.<Runnable>of(
                 () -> register.find(FIRST),
                 () -> register.view(FIRST, teller),

@@ -14,6 +14,8 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -94,7 +96,8 @@ abstract class CustomerApiTest {
     @AfterEach
     void cleanUp() {
         owner.execute("truncate audit_record");
-        for (var table : List.of("customer_risk_level", "customer", "customer_counter", "approval_request", "branch", "business_date")) {
+        for (var table : List.of("customer_entity_licence", "customer_entity_owner", "customer_entity_person", "customer_entity",
+                "customer_risk_level", "customer", "customer_counter", "approval_request", "branch", "business_date")) {
             owner.execute("delete from " + table + " where tenant_id in ('ujia', 'ujib')");
         }
     }
@@ -152,6 +155,37 @@ abstract class CustomerApiTest {
 
     Object column(String name, String cifNumber) {
         return owner.fetchValue("select " + name + " from customer where tenant_id = 'ujia' and cif_number = ?", cifNumber);
+    }
+
+    /**
+     * The answers to approving both, where neither may pass the tenant's counter row until both have
+     * reached it. Without the lock there, both would already have checked for duplicates by then.
+     */
+    List<Integer> approvedAtOnce(long first, long second) throws Exception {
+        owner.execute("insert into customer_counter (tenant_id, last_number) values ('ujia', 0) on conflict do nothing");
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var answers = owner.transactionResult(t -> {
+                t.dsl().execute("select * from customer_counter where tenant_id = 'ujia' for update");
+                var approvals = List.of(first, second).stream().map(id -> executor.submit(
+                        () -> act(SUPERVISOR, id, "approve").andReturn().getResponse().getStatus())).toList();
+                awaitLockWaits(2);
+                return approvals;
+            });
+            return List.of(answers.get(0).get(30, TimeUnit.SECONDS), answers.get(1).get(30, TimeUnit.SECONDS));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    void awaitLockWaits(int waiting) throws InterruptedException {
+        for (int i = 0; i < 200; i++) {
+            if ((Long) owner.fetchValue("select count(*) from pg_stat_activity where wait_event_type = 'Lock'") == waiting) {
+                return;
+            }
+            Thread.sleep(25);
+        }
+        throw new AssertionError("not " + waiting + " waiting for a lock");
     }
 
     String requestStatus(long id) {
