@@ -2,7 +2,7 @@
 
 From: intent.md (issue #21).
 
-The requirements are written for the recommended option of each concern at the end.
+The requirements follow the decisions recorded under Areas of concern.
 
 Terms used below, beyond `GLOSSARY.md`:
 
@@ -173,25 +173,25 @@ C1. **Which date comes next.** ADR 0006 says EOD opens the next business date, b
 - Option C: always the next calendar day. Somebody must then run EOD for every Saturday, Sunday and holiday.
 
 Owner: product
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C2. **How the audit log and journals name EOD.** Every record names a person today. The comment on the issue asks compliance to approve how work with no staff member is recorded.
 - Option A (recommended): a separate kind of actor, `SYSTEM`, with the name of the process (`EOD`) and no branch. The Approval Request id on the record leads to the two people who started the run.
 - Option B: name the checker who approved the run. Every record then has a person, but it says that they did things they did not do, such as expire a colleague's request.
 
 Owner: compliance
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C3. **Whether postings resume after a failed run.** The business date has not moved, and a mismatch can only be corrected by posting on that date.
 - Option A (recommended): postings resume at once, on the same business date. Corrections are possible, and if EOD fails at night, branches can still open in the morning. Transactions made then carry the earlier date, and the second run includes them.
 - Option B: postings stay held until HQ releases them. No customer transaction can land on a date whose closing had begun, but branches cannot serve customers until HQ acts.
 
 Owner: accounting
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C4. **Spring Batch's own tables have no tenant.** Criterion 1 asks for Spring Batch, whose bookkeeping tables are shared by every tenant and have no `tenant_id`. ADR 0008 requires one on every business table.
 - Option A (recommended): treat them as technical tables, outside the rule. They hold only tenant ids, run ids, dates, step names and statuses. No endpoint reads them, error texts are reduced to the failure code before Batch stores them, and a test checks that.
 - Option B: add `tenant_id` and row-level security to them. The rule then has no exception, but we would maintain our own version of Spring's tables and check it at every upgrade.
 
 Owner: security
-Decision: pending
+Decision: Option A (2027-01-02).
