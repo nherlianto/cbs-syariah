@@ -2,6 +2,8 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach, beforeEach, expect, vi } from 'vitest'
 import { resetAuth } from './auth.ts'
+import { expectNoUnexpectedCalls } from './backend.ts'
+import { FakeChannel, resetChannels } from './channel.ts'
 
 vi.mock('react-oidc-context', async () => {
   const { useFakeAuth } = await import('./auth.ts')
@@ -36,6 +38,8 @@ beforeEach(() => {
   for (const method of METHODS) vi.spyOn(console, method).mockImplementation((...args: unknown[]) => void logged.push(args))
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string) => void stored.push(key))
   resetAuth()
+  resetChannels()
+  vi.stubGlobal('BroadcastChannel', FakeChannel)
   window.history.replaceState(null, '', '/')
 })
 
@@ -47,4 +51,5 @@ afterEach(() => {
   expect(logged, 'logged to the console').toEqual([])
   expect(stored, 'written to browser storage').toEqual([])
   expect(document.cookie, 'cookies').toBe('')
+  expectNoUnexpectedCalls()
 })

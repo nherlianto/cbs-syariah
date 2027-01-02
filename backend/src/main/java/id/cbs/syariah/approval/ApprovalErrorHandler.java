@@ -63,6 +63,17 @@ class ApprovalErrorHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.badRequest().body(problem);
     }
 
+    /** What Spring refuses by itself, such as an unknown choice in the address, carries a code too. */
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(
+            Exception e, Object body, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        var response = super.handleExceptionInternal(e, body, headers, status, request);
+        if (status.is4xxClientError() && response != null && response.getBody() instanceof ProblemDetail problem) {
+            problem.setProperty("code", "INVALID");
+        }
+        return response;
+    }
+
     private static ProblemDetail problem(HttpStatus status, String code, String detail, WebRequest request) {
         var problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setProperty("code", code);

@@ -1,31 +1,16 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { auth } from '../test/auth.ts'
+import App from '../App.tsx'
+import { auth, unreachable } from '../test/auth.ts'
+import { backend } from '../test/backend.ts'
+import { FakeChannel } from '../test/channel.ts'
+import { staff } from '../test/data.ts'
 import { IdleLogout } from './IdleLogout.tsx'
 import { RequireLogin } from './RequireLogin.tsx'
 
 const MINUTE = 60_000
-let channels: FakeChannel[]
-
-/** Delivers to the other channels of the same name at once, as another tab would hear it. */
-class FakeChannel {
-  onmessage: ((event: { data: unknown }) => void) | null = null
-  name: string
-  constructor(name: string) {
-    this.name = name
-    channels.push(this)
-  }
-  postMessage(data: unknown) {
-    for (const other of channels) if (other !== this && other.name === this.name) other.onmessage?.({ data })
-  }
-  close() {
-    channels = channels.filter((other) => other !== this)
-  }
-}
 
 beforeEach(() => {
-  channels = []
-  vi.stubGlobal('BroadcastChannel', FakeChannel)
   vi.useFakeTimers()
 })
 
@@ -114,11 +99,29 @@ test('a tab that is shown again after the limit logs out at once', async () => {
 })
 
 test('when Keycloak cannot be reached, the login is dropped and the screen cleared', async () => {
-  auth.signoutRedirect = vi.fn(async () => {
-    throw new Error('unreachable')
-  })
+  auth.signoutRedirect = vi.fn(unreachable)
   open()
   await pass(15 * MINUTE)
   expect(loggedOut()).toBe(true)
   expect(auth.removeUser).toHaveBeenCalledOnce()
+  expect(screen.getByText(/mungkin belum keluar/)).toBeVisible()
+})
+
+test('the whole application is logged out, and a half-filled form does not ask to stay', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  backend({ 'GET /api/me': { body: staff(['TELLER']) } })
+  window.history.replaceState(null, '', '/customers/new')
+  render(<App />)
+  fireEvent.change(await screen.findByLabelText('Nama lengkap'), { target: { value: 'Nasabah Uji' } })
+  const asksToStay = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  expect(asksToStay()).toBe(true)
+  let askedOnLeaving: boolean | undefined
+  auth.signoutRedirect = vi.fn(() => {
+    askedOnLeaving = asksToStay()
+    return new Promise<null>(() => {})
+  })
+  await pass(15 * MINUTE + 1000)
+  expect(screen.getByText(/tidak ada aktivitas selama 15 menit/)).toBeVisible()
+  expect(screen.queryByLabelText('Nama lengkap')).not.toBeInTheDocument()
+  expect(askedOnLeaving).toBe(false)
 })

@@ -75,7 +75,14 @@
       "errorTitleHtml": "Maaf, terjadi kesalahan",
       "invalidRequestMessage": "Permintaan tidak valid",
       "internalServerError": "Terjadi kesalahan di server",
-      "unexpectedErrorHandlingRequestMessage": "Terjadi kesalahan saat memproses login."
+      "unexpectedErrorHandlingRequestMessage": "Terjadi kesalahan saat memproses login.",
+      "executeActionsSubject": "Perbarui akun CBS Syariah Anda",
+      "executeActionsBody": "Kantor pusat meminta Anda melakukan tindakan berikut untuk akun CBS Syariah Anda: {3}. Buka tautan di bawah ini untuk memulai.\n\n{0}\n\nTautan ini berlaku selama {4}.\n\nJika Anda tidak mengetahui permintaan ini, abaikan email ini dan tidak ada yang berubah.",
+      "executeActionsBodyHtml": "<p>Kantor pusat meminta Anda melakukan tindakan berikut untuk akun CBS Syariah Anda: {3}. Buka tautan di bawah ini untuk memulai.</p><p><a href=\"{0}\">Perbarui akun</a></p><p>Tautan ini berlaku selama {4}.</p><p>Jika Anda tidak mengetahui permintaan ini, abaikan email ini dan tidak ada yang berubah.</p>",
+      "linkExpirationFormatter.timePeriodUnit.seconds": "detik",
+      "linkExpirationFormatter.timePeriodUnit.minutes": "menit",
+      "linkExpirationFormatter.timePeriodUnit.hours": "jam",
+      "linkExpirationFormatter.timePeriodUnit.days": "hari"
     }
   },
   "accessTokenLifespan": 300,

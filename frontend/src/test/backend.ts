@@ -1,8 +1,17 @@
-import { vi } from 'vitest'
+import { expect, vi } from 'vitest'
 
 export type Call = { method: string; path: string; query: URLSearchParams; body: unknown; token: string | null }
 type Answer = { status?: number; body?: unknown }
 type Handler = Answer | ((call: Call) => Answer | Promise<Answer>)
+
+let unexpected: string[] = []
+
+/** Run after every test. */
+export function expectNoUnexpectedCalls() {
+  const found = unexpected
+  unexpected = []
+  expect(found, 'calls that the test has no answer for').toEqual([])
+}
 
 /**
  * A fake backend behind the global fetch. Each route answers with its list of answers in turn, and then
@@ -10,7 +19,6 @@ type Handler = Answer | ((call: Call) => Answer | Promise<Answer>)
  */
 export function backend(routes: Record<string, Handler | Handler[]>) {
   const calls: Call[] = []
-  const unexpected: string[] = []
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const { pathname, searchParams } = new URL(url, 'http://localhost')
     const call: Call = {
@@ -33,7 +41,6 @@ export function backend(routes: Record<string, Handler | Handler[]>) {
   })
   return {
     calls,
-    unexpected,
     /** The calls of one route, without /api/me. */
     to: (key: string) => calls.filter((call) => `${call.method} ${call.path}` === key),
   }

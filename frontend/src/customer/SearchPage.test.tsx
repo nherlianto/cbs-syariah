@@ -44,6 +44,13 @@ describe('searching', () => {
     expect(api.to(SEARCH)).toHaveLength(0)
   })
 
+  test('3 letters of a name are enough', async () => {
+    const api = await open('/customers', staff(['TELLER']), { [SEARCH]: { body: page([]) } })
+    fill('Huruf awal nama', 'abc')
+    await search()
+    await waitFor(() => expect(api.to(SEARCH)).toHaveLength(1))
+  })
+
   test('a result shows what a search may show', async () => {
     await open('/customers', staff(['TELLER']), { [SEARCH]: { body: page([row('0000000001', { riskLevel: 'HIGH' })]) } })
     fill('Huruf awal nama', 'Nasabah')

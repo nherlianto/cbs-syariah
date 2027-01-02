@@ -1,10 +1,11 @@
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import App from '../App.tsx'
 import { open } from '../test/app.tsx'
-import { auth, authChanged } from '../test/auth.ts'
+import { auth, authChanged, unreachable } from '../test/auth.ts'
 import { backend } from '../test/backend.ts'
+import { FakeChannel } from '../test/channel.ts'
 import { page, staff } from '../test/data.ts'
 
 test('someone who is not logged in gets the login screen, in Indonesian', async () => {
@@ -38,9 +39,11 @@ test('a login that failed can be tried again, without the error text of Keycloak
 })
 
 test('a renewal that fails in the background keeps the screen', async () => {
-  auth.error = new Error('renewal failed')
   await open('/customers', staff(['TELLER']))
-  expect(screen.getByRole('heading', { name: 'Cari nasabah' })).toBeVisible()
+  await userEvent.type(screen.getByLabelText('Huruf awal nama'), 'Nasabah')
+  auth.error = new Error('renewal failed')
+  act(authChanged)
+  expect(screen.getByLabelText('Huruf awal nama')).toHaveValue('Nasabah')
 })
 
 test('a 401 ends the session and says so', async () => {
@@ -81,4 +84,33 @@ test('a renewed token is used, and loads nothing again', async () => {
     ['/api/me', 'Bearer token-1'],
     ['/api/customers/search', 'Bearer token-2'],
   ])
+})
+
+test('logging in again says so when Keycloak cannot be reached', async () => {
+  await open('/approvals', staff(['HQ']), { 'GET /api/approvals': { status: 401, body: '' } })
+  await screen.findByText(/Sesi Anda telah berakhir/)
+  auth.signinRedirect = vi.fn(unreachable)
+  act(authChanged)
+  await userEvent.click(screen.getByRole('button', { name: 'Masuk' }))
+  expect(await screen.findByText(/Layanan login tidak dapat dihubungi/)).toBeVisible()
+})
+
+test.each([
+  ['logout', 'Anda sudah keluar di tab lain.'],
+  ['idle', /tidak ada aktivitas selama 15 menit/],
+])('a session that ended in another tab (%s) clears this one, which leaves Keycloak to that tab', async (reason, text) => {
+  await open('/customers', staff(['TELLER']))
+  act(() => new FakeChannel('cbs-session').postMessage(reason))
+  expect(screen.getByText(text)).toBeVisible()
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  expect(auth.removeUser).toHaveBeenCalledOnce()
+  expect(auth.signoutRedirect).not.toHaveBeenCalled()
+})
+
+test('logging out here is told to the other tabs', async () => {
+  const heard = vi.fn()
+  new FakeChannel('cbs-session').onmessage = ({ data }) => heard(data)
+  await open('/customers', staff(['TELLER']))
+  await userEvent.click(screen.getByRole('button', { name: 'Keluar' }))
+  await vi.waitFor(() => expect(heard).toHaveBeenCalledExactlyOnceWith('logout'))
 })

@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ApiError, useApi } from '../api/client.ts'
 import { messageFor } from '../api/messages.ts'
-import { useStaff } from '../auth/useStaff.ts'
+import { mayMakeCustomers, useStaff } from '../auth/useStaff.ts'
 import { clean } from '../customer/rules.ts'
 import type { CustomerData } from '../customer/types.ts'
 import { formatDate, formatDateTime } from '../format.ts'
@@ -51,7 +51,8 @@ export function ApprovalDetail({
   const kind = kindOf(approval)
   const mine = approval.maker === staff.username
   const decidable = approval.status === 'PENDING' && kind !== undefined
-  const correctable = mine && kind?.isRegistration && ['REJECTED', 'WITHDRAWN', 'EXPIRED'].includes(approval.status)
+  const correctable =
+    mine && kind?.isRegistration && mayMakeCustomers(staff) && ['REJECTED', 'WITHDRAWN', 'EXPIRED'].includes(approval.status)
   const cleanReason = clean(reason)
   const reasonFits = cleanReason.length >= 1 && cleanReason.length <= MAX_REASON
 

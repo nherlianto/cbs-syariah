@@ -61,8 +61,12 @@ export function CustomerEditor({ target, initial, before, sendLabel, sentTitle, 
       return
     }
     const changes = differences(before, customer)
-    if (changes.length === 0) setProblem('Belum ada data yang diubah.')
-    else setToConfirm({ customer, changes })
+    if (changes.length === 0) {
+      setProblem('Belum ada data yang diubah.')
+      showMessages()
+    } else {
+      setToConfirm({ customer, changes })
+    }
   }
 
   const send = async (customer: CustomerData) => {
@@ -93,6 +97,9 @@ export function CustomerEditor({ target, initial, before, sendLabel, sentTitle, 
     }
   }
 
+  /** They stand above the form, and what sends it is below. */
+  const showMessages = () => window.scrollTo({ top: 0 })
+
   const refused = (e: unknown) => {
     if (e instanceof ApiError && e.code === 'NIK_TAKEN') {
       setNikTaken(e.existing)
@@ -101,10 +108,12 @@ export function CustomerEditor({ target, initial, before, sendLabel, sentTitle, 
     } else if (e instanceof ApiError && e.fields.length > 0) {
       const marked = markRefused(form, e.fields.map((field) => field.replace(/^customer\./, '')))
       setProblem(marked ? 'Beberapa isian ditolak. Periksa isian yang ditandai.' : messageFor(e))
+      // The screen has moved to the first marked field.
+      if (marked) return
     } else {
       setProblem(messageFor(e))
     }
-    window.scrollTo?.({ top: 0 })
+    showMessages()
   }
 
   if (sent) {
@@ -136,10 +145,10 @@ export function CustomerEditor({ target, initial, before, sendLabel, sentTitle, 
   return (
     <>
       <LeaveGuard unsent={unsent} />
+      {problem && <Alert type="error" showIcon title={problem} style={{ marginBottom: 16 }} />}
+      {nikTaken.length > 0 && <NikTaken existing={nikTaken} />}
+      {duplicates.length > 0 && <PossibleDuplicates existing={duplicates} ticked={ticked} onTick={setTicked} />}
       <CustomerForm form={form} initial={initial && toForm(initial)} onChange={changed} onSubmit={submit}>
-        {problem && <Alert type="error" showIcon title={problem} style={{ marginBottom: 16 }} />}
-        {nikTaken.length > 0 && <NikTaken existing={nikTaken} />}
-        {duplicates.length > 0 && <PossibleDuplicates existing={duplicates} ticked={ticked} onTick={setTicked} />}
         <Button type="primary" htmlType="submit" size="large" loading={sending} disabled={nikTaken.length > 0 || !everyoneTicked}>
           {sendLabel}
         </Button>

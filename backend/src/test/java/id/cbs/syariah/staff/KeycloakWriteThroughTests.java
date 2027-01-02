@@ -231,7 +231,7 @@ class KeycloakWriteThroughTests {
             List<String> to = JsonPath.read(message, "$.To[*].Address");
             assertThat(to).containsExactly("uji01@contoh.test");
             assertThat(keycloak.messageText((String) message.get("ID")))
-                    .contains("Update Password")
+                    .contains("Kantor pusat meminta Anda", "Ganti kata sandi", "berlaku selama 3 hari")
                     .contains("/realms/cbs/login-actions/action-token");
         });
     }

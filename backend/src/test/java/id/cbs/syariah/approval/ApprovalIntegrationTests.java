@@ -417,7 +417,8 @@ class ApprovalIntegrationTests {
     @ValueSource(strings = {"page=-1", "size=0", "size=101", "status=LAIN", "page=abc", "list=LAIN"})
     void badListParametersAre400(String parameter) throws Exception {
         var parts = parameter.split("=");
-        list(CHECKER, parts[0], parts[1]).andExpect(status().isBadRequest());
+        list(CHECKER, parts[0], parts[1]).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID"));
         list(CHECKER, "size", "100").andExpect(status().isOk());
     }
 
@@ -562,7 +563,8 @@ class ApprovalIntegrationTests {
                     .andExpect(jsonPath("$.code").value("INVALID"));
         }
         mvc.perform(post("/api/approvals/{id}/reject", id).header("Authorization", bearer(CHECKER)))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID"));
         assertThat(statusOf(id)).isEqualTo("PENDING");
 
         mvc.perform(post("/api/approvals/{id}/reject", id).header("Authorization", bearer(CHECKER))

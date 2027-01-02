@@ -46,6 +46,7 @@ function Inbox({ list }: { list: List }) {
   const [result, setResult] = useState<Page<Approval> | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [openId, setOpenId] = useState<number | null>(null)
+  const [decided, setDecided] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -53,6 +54,11 @@ function Inbox({ list }: { list: List }) {
     if (status) query.set('status', status)
     api<Page<Approval>>(`/api/approvals?${query}`, { signal: controller.signal })
       .then((answer) => {
+        // The last page is gone once everything on it has been decided.
+        if (answer.content.length === 0 && page > 0) {
+          setPage(Math.max(0, Math.ceil(answer.totalElements / PAGE_SIZE) - 1))
+          return
+        }
         setResult(answer)
         setProblem(null)
         setLoading(false)
@@ -76,15 +82,16 @@ function Inbox({ list }: { list: List }) {
     return (
       <ApprovalDetail
         approval={open}
-        onChange={(changed) =>
+        onChange={(changed) => {
+          setDecided(true)
           setResult({ ...result, content: result.content.map((other) => (other.id === changed.id ? changed : other)) })
-        }
+        }}
         onClose={() => {
           setOpenId(null)
-          // What was just decided no longer waits for anyone. Left out here, without another listing.
-          if (list === 'TO_CHECK' && open.status !== 'PENDING') {
-            const content = result.content.filter((other) => other.id !== open.id)
-            setResult({ ...result, content, totalElements: result.totalElements - 1 })
+          // The pages have shifted. Leaving the request out here would hide one from the next page.
+          if (decided) {
+            setDecided(false)
+            reload()
           }
         }}
       />

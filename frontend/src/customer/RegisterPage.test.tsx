@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { open } from '../test/app.tsx'
 import { page, staff } from '../test/data.ts'
 import { choose, fill, fillAddress, fillRequired, section, send, shows } from '../test/fields.ts'
@@ -95,7 +95,7 @@ describe('the form', () => {
     const api = await form()
     for (const name of ['Ya', 'Tidak']) expect(screen.getByRole('radio', { name })).not.toBeChecked()
     await send()
-    // 17 fields of text or choice, and the 6 of the address.
+    // 16 fields of text or choice, and the 6 of the address.
     await waitFor(() => expect(document.querySelectorAll('.ant-form-item-explain-error')).toHaveLength(22))
     for (const label of ['Status PEP', 'Tingkat risiko']) {
       const item = screen.getByRole('combobox', { name: label }).closest('.ant-form-item')!
@@ -225,6 +225,7 @@ describe('after sending', () => {
 
 describe('a refusal', () => {
   test('marks the fields by our own text, and keeps what was typed', async () => {
+    const toTop = vi.spyOn(window, 'scrollTo')
     await form({
       [REGISTER]: {
         status: 400,
@@ -237,15 +238,21 @@ describe('a refusal', () => {
     await shows('Wajib diisi dengan 5 angka.', section('Alamat sesuai KTP'))
     expect(document.body).not.toHaveTextContent('English text')
     expect(screen.getByLabelText('Nama lengkap')).toHaveValue('  Nasabah   Uji ')
+    // The screen is at the first marked field, and stays there.
+    expect(toTop).not.toHaveBeenCalled()
   })
 
   test.each(['customer.lain', 'customer.currentAddress.street', 'customer.sourceOfFundsOther'])(
-    'of %s, which is not in the form, is shown above the button',
+    'of %s, which is not in the form, is shown above the form',
     async (field) => {
+      const toTop = vi.spyOn(window, 'scrollTo')
       await form({ [REGISTER]: { status: 400, body: { code: 'INVALID', errors: { [field]: 'English text' } } } })
       await fillRequired()
       await send()
       await shows(/ditolak karena isinya tidak sesuai/)
+      const message = screen.getByText(/ditolak karena isinya tidak sesuai/)
+      expect(message.compareDocumentPosition(screen.getByLabelText('NIK'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(toTop).toHaveBeenCalledOnce()
     },
   )
 

@@ -1,7 +1,13 @@
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { amountToInput, dateToInput, formatAmount, formatDate, formatDateTime, parseAmount, parseDate } from './format.ts'
 
-test('a date is shown in Indonesian and never moves with the time zone', () => {
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
+
+test.each(['America/New_York', 'Asia/Jakarta'])('a date is shown in Indonesian and never moves with the time zone (%s)', (tz) => {
+  vi.stubEnv('TZ', tz)
+  expect(new Date('2020-01-01T12:00:00Z').getHours()).toBe(tz === 'Asia/Jakarta' ? 19 : 7)
   expect(formatDate('1985-03-02')).toBe('2 Maret 1985')
   expect(formatDate('2020-12-31')).toBe('31 Desember 2020')
   expect(dateToInput('1985-03-02')).toBe('02/03/1985')
@@ -44,5 +50,6 @@ test('an amount keeps every digit', () => {
 })
 
 test('a time names its time zone', () => {
-  expect(formatDateTime('2020-01-02T03:04:05Z')).toMatch(/2 Jan 2020.*\d{2}[.:]04 \S+/)
+  vi.stubEnv('TZ', 'Asia/Jakarta')
+  expect(formatDateTime('2020-01-02T03:04:05Z')).toMatch(/2 Jan 2020.*10[.:]04 WIB/)
 })

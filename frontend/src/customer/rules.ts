@@ -49,7 +49,7 @@ export const RULES: Record<string, Rule> = {
   birthDate: {
     text: 'Wajib diisi sebagai hh/bb/tttt, mulai tahun 1900. Nasabah harus berusia 17 tahun atau lebih.',
     required: true,
-    fits: (value) => parseDate(value) !== null,
+    fits: (value) => (parseDate(value) ?? '') >= '1900-01-01',
   },
   birthPlace: text(100, true),
   gender: choice,

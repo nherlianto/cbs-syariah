@@ -57,6 +57,15 @@ describe('the lists', () => {
     expect(api.to(LIST)[2].query.get('status')).toBe('REJECTED')
   })
 
+  test('start at the first page again for another status', async () => {
+    const api = await inbox('TELLER', [], { [LIST]: { body: page([approval({ maker: 'ujia.saya' })], 21) } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Halaman 2' }))
+    await waitFor(() => expect(api.to(LIST)).toHaveLength(2))
+    await choose('Status', 'Ditolak')
+    await waitFor(() => expect(api.to(LIST)).toHaveLength(3))
+    expect(api.to(LIST)[2].query.toString()).toBe('list=MADE_BY_ME&page=0&size=20&status=REJECTED')
+  })
+
   test('come back when the menu is chosen while a request is open', async () => {
     const api = await inbox('SUPERVISOR', [approval()])
     await openRequest()
@@ -183,6 +192,32 @@ describe('an opened request', () => {
   })
 })
 
+// Every kind that the backend has (CustomerKind, StaffApprovalHandler).
+describe.each([
+  ['CUSTOMER_CREATE', 'Pendaftaran nasabah', true],
+  ['CUSTOMER_CREATE_HIGH_RISK', 'Pendaftaran nasabah risiko tinggi', true],
+  ['CUSTOMER_UPDATE', 'Perubahan data nasabah', false],
+  ['CUSTOMER_UPDATE_HIGH_RISK', 'Perubahan data nasabah risiko tinggi', false],
+  ['STAFF_MEMBER_CREATE', 'Penambahan staf', false],
+  ['STAFF_MEMBER_UPDATE', 'Perubahan data staf', false],
+])('the kind %s', (kind, label, registration) => {
+  const source = kind.startsWith('STAFF') ? staffUpdate : customerUpdate()
+  const request = (changes = {}) => ({ ...source, id: 41, kind, before: kind.includes('UPDATE') ? source.before : null, ...changes })
+
+  test('has its own name and can be decided', async () => {
+    await inbox('HQ', [request()])
+    await openRequest()
+    expect(screen.getByRole('heading', { name: label })).toBeVisible()
+    expect(offered()).toEqual(['Setujui', 'Tolak'])
+  })
+
+  test(`${registration ? 'can' : 'cannot'} be corrected by its maker`, async () => {
+    await inbox('TELLER', [request({ maker: 'ujia.saya', status: 'REJECTED' })])
+    await openRequest()
+    expect(offered()).toEqual(registration ? ['Perbaiki dan kirim ulang'] : [])
+  })
+})
+
 describe('deciding', () => {
   const APPROVE = 'POST /api/approvals/41/approve'
   const REJECT = 'POST /api/approvals/41/reject'
@@ -190,7 +225,10 @@ describe('deciding', () => {
 
   test('approving asks first, and then shows what it became', async () => {
     const done = approval({ status: 'APPROVED', decidedBy: 'ujia.saya', decidedAt: '2020-01-02T04:00:00Z' })
-    const api = await inbox('SUPERVISOR', [approval(), staffUpdate], { [APPROVE]: { body: done } })
+    const api = await inbox('SUPERVISOR', [], {
+      [LIST]: [{ body: page([approval(), staffUpdate]) }, { body: page([staffUpdate]) }],
+      [APPROVE]: { body: done },
+    })
     await openRequest()
     await press('Setujui')
     await press('Batal')
@@ -202,11 +240,46 @@ describe('deciding', () => {
     expect(document.querySelector('main')).toHaveTextContent('Diputuskan olehujia.saya')
     expect(offered()).toEqual([])
 
-    // It waits for nobody any more, and is gone from the list without another listing.
+    // The list is loaded again, because the pages have shifted.
     await press('Kembali ke daftar')
-    expect(screen.queryByText('Pendaftaran nasabah')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Pendaftaran nasabah')).not.toBeInTheDocument())
     expect(screen.getByText('Perubahan data staf')).toBeVisible()
+    expect(api.to(LIST)).toHaveLength(2)
+  })
+
+  test('deciding the last one of the last page goes to the page before', async () => {
+    const api = await inbox('SUPERVISOR', [], {
+      [LIST]: [{ body: page([staffUpdate], 21) }, { body: page([approval()], 21) }, { body: page([], 20) }, { body: page([staffUpdate], 20) }],
+      [APPROVE]: { body: approval({ status: 'APPROVED' }) },
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'Halaman 2' }))
+    await openRequest()
+    await press('Setujui')
+    await press('Ya, setujui')
+    await shows('Disetujui')
+    await press('Kembali ke daftar')
+    await shows('Perubahan data staf')
+    expect(api.to(LIST).map((c) => c.query.get('page'))).toEqual(['0', '1', '1', '0'])
+  })
+
+  test('looking without deciding loads nothing again', async () => {
+    const api = await inbox('SUPERVISOR', [approval()])
+    await openRequest()
+    await press('Kembali ke daftar')
+    await shows('Pendaftaran nasabah')
     expect(api.to(LIST)).toHaveLength(1)
+  })
+
+  test('two quick clicks decide once', async () => {
+    const api = await inbox('SUPERVISOR', [approval()], { [APPROVE]: () => new Promise<never>(() => {}) })
+    await openRequest()
+    await press('Setujui')
+    const confirm = screen.getByRole('button', { name: 'Ya, setujui' })
+    act(() => {
+      confirm.click()
+      confirm.click()
+    })
+    await waitFor(() => expect(api.to(APPROVE)).toHaveLength(1))
   })
 
   test('rejecting needs a reason of 1 to 500 characters, sent as one line', async () => {
@@ -239,7 +312,7 @@ describe('deciding', () => {
 
   test('the maker can only withdraw, after confirming', async () => {
     const mine = approval({ maker: 'ujia.saya' })
-    const api = await inbox('HQ', [mine], { [WITHDRAW]: { body: { ...mine, status: 'WITHDRAWN' } } })
+    const api = await inbox('TELLER', [mine], { [WITHDRAW]: { body: { ...mine, status: 'WITHDRAWN' } } })
     await openRequest()
     expect(offered()).toEqual(['Tarik permintaan'])
     await press('Tarik permintaan')
@@ -314,6 +387,12 @@ describe('correcting', () => {
     ['a change', { ...customerUpdate(), id: 41, maker: 'ujia.saya', status: 'REJECTED' }],
   ])('is not offered for %s', async (_, changes) => {
     await inbox('TELLER', [approval(changes)])
+    await openRequest()
+    expect(offered()).toEqual([])
+  })
+
+  test('is not offered to someone who may no longer register customers', async () => {
+    await inbox('HQ', [approval({ maker: 'ujia.saya', status: 'REJECTED' })])
     await openRequest()
     expect(offered()).toEqual([])
   })

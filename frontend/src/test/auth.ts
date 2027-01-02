@@ -1,6 +1,13 @@
 import { useSyncExternalStore } from 'react'
 import { vi } from 'vitest'
 
+/**
+ * Both redirects leave the page, so they never answer. When Keycloak cannot be reached, react-oidc-context
+ * answers null: it does not throw.
+ */
+const leaves = (_args?: unknown) => new Promise<null>(() => {})
+export const unreachable = async () => null
+
 /** What useAuth answers. Tests change it before rendering. */
 export const auth = {
   isLoading: false,
@@ -8,8 +15,8 @@ export const auth = {
   activeNavigator: undefined as string | undefined,
   error: undefined as Error | undefined,
   user: { access_token: 'token-1' } as { access_token: string } | undefined,
-  signinRedirect: vi.fn(async () => {}),
-  signoutRedirect: vi.fn(async (_args?: unknown) => {}),
+  signinRedirect: vi.fn(leaves),
+  signoutRedirect: vi.fn(leaves),
   removeUser: vi.fn(async () => {}),
 }
 
@@ -20,8 +27,8 @@ export function resetAuth() {
     activeNavigator: undefined,
     error: undefined,
     user: { access_token: 'token-1' },
-    signinRedirect: vi.fn(async () => {}),
-    signoutRedirect: vi.fn(async () => {}),
+    signinRedirect: vi.fn(leaves),
+    signoutRedirect: vi.fn(leaves),
     removeUser: vi.fn(async () => {}),
   })
 }
