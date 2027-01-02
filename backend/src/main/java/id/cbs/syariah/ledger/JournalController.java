@@ -15,7 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Journal inquiry for any staff member of the tenant, limited to their own branch's lines unless they
  * hold HQ or ACCOUNTING. There is deliberately no endpoint to post, change or remove a journal:
- * postings come only from product modules through {@link Ledger}.
+ * postings come only from product modules through {@link Ledger}, and reversals from an approval
+ * ({@link ReversalController}).
  */
 @RestController
 @RequestMapping("/api/journals")

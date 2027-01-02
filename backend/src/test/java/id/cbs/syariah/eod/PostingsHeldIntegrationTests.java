@@ -123,6 +123,28 @@ class PostingsHeldIntegrationTests extends EodTest {
         assertThat(journal.get("posted_by_kind")).isEqualTo("SYSTEM");
     }
 
+    /** Issue #20, R12. */
+    @Test
+    void aReversalWaitsForEodToEnd() throws Exception {
+        long number = deposit(A, "k1", "002", "10");
+        long other = deposit(A, "k2", "002", "5");
+        long request = askedToReverse(A, number);
+        hold(A);
+
+        askedToReverse(A, other);
+        approve(hq2(A), request).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POSTINGS_HELD"));
+        assertThat(journals(A)).isEqualTo(2);
+        assertThat(wadiah.balances.get(A)).containsEntry("002", Money.of(15));
+        assertThat(owner.fetchValue("select status from approval_request where id = ?", request)).isEqualTo("PENDING");
+
+        owner.execute("update business_date set eod_running = false where tenant_id = ?", A);
+        assertClosed(close(A, FRIDAY, MONDAY), A, FRIDAY, MONDAY);
+        approve(hq2(A), request).andExpect(status().isOk());
+
+        var reversal = owner.fetchSingle("select * from journal where tenant_id = ? and reverses = ?", A, number);
+        assertThat(reversal.get("business_date", LocalDate.class)).isEqualTo(MONDAY);
+    }
+
     // R6
 
     @Test

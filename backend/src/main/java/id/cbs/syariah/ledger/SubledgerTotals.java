@@ -4,7 +4,8 @@ import java.util.List;
 
 /**
  * Implemented by each product module, as one Spring bean per product: the total of its subledger, which EOD
- * compares with the product's control account (ADR 0013).
+ * compares with the product's control account (ADR 0013). The product also needs a {@link SubledgerReversal}
+ * bean with the same name, or the application does not start.
  */
 public interface SubledgerTotals {
 

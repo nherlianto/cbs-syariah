@@ -66,6 +66,13 @@ class PostingTests {
         assertThatThrownBy(() -> posting("k", text, AMOUNTS)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    /** Issue #20, R13: the keys of reversals are the ledger's own. */
+    @Test
+    void noPostingTakesTheKeyOfAReversal() {
+        assertThatThrownBy(() -> posting("REVERSAL:1", "r", AMOUNTS)).isInstanceOf(IllegalArgumentException.class);
+        assertThatCode(() -> posting("k", "REVERSAL:1", AMOUNTS)).doesNotThrowAnyException();
+    }
+
     @Test
     void keysAndReferencesAreAtMostOneHundredCharacters() {
         assertThatThrownBy(() -> posting("k".repeat(101), "r", AMOUNTS)).isInstanceOf(IllegalArgumentException.class);

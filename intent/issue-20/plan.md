@@ -57,6 +57,17 @@ ADR 0013 and `CLAUDE.md`, as the spec lists. `CLAUDE.md` also names the rule for
 - **Posting again after a reversal** (R13) needs no code. `post` finds the original by its key, as before.
 - **No circle between beans.** `Approvals` needs every handler, so `ReversalHandler` must not need `Approvals`. That is why asking, approving and the shared checks are separate classes, as in `eod`.
 
+## Built differently
+
+- `JooqJournals.insertReversal` copies the original's rows in the database with the sides swapped. `NewJournal` and `PostingService` therefore did not change.
+- `ReversalCheck` reads the journal through `JooqJournalQueries`, whose answer already holds the links and what the checker sees.
+- `ReversalConflictException` (new) carries the reasons that the plan lists as codes.
+- The audit record `JOURNAL_REVERSED` has the original as its subject.
+- `LedgerPostingIntegrationTests` lists every foreign key of the ledger, so it gained the new one. `TenancyTests` gained the new unique key.
+- The tests' keepers leave their notes as rows in `branch`, as an existing test does, and not in tables of their own, because `TenancyTests` checks every table of the shared test database.
+- The code was written in fewer, larger commits than the steps below, with most tests after the code they cover.
+- Asking checks the journal a second time after it has made the request, because an earlier request may be approved in between.
+
 ## Order of work
 
 Write each step's tests first and see them fail. Each step is one commit that builds and passes its own tests.
@@ -86,6 +97,7 @@ No other assertion changes. A failing one means the code is wrong.
 - **No real keeper exists yet** (C2). The interface is proven only against a synthetic one, so the first product may need to adjust it. A keeper that wrongly does nothing leaves a mismatch, which the next EOD reports.
 - **Very long journals.** The Approval Request stores every line of the original. A month's bagi hasil in one journal could hold thousands, and the inbox lists whole requests. Nothing posts such a journal yet. The profit-sharing issue has to decide how it splits its journals.
 - **Two people only** (C3). If the poster is one of only two people who may check, and the other one asks, nobody can approve. The maker then withdraws the request and the poster asks instead.
+- **A maker who changes role.** Every kind of request stays visible to its maker. Someone who leaves ACCOUNTING or HQ still sees the journals in the requests they made, also of other branches.
 - **Alternatives not taken.** Building the reversal through `Ledger.post` with templates of its own: today's template may differ from the original's. Events instead of an interface for keepers: a product that forgot to listen would go unnoticed. Forbidding reversal when no keeper recorded the journal: that is exactly the mismatch which needs correcting.
 
 ## Proof
@@ -102,7 +114,7 @@ Backend tests are in `backend/src/test/java/id/cbs/syariah/ledger/` unless anoth
 | R6 | `ReversalApiIntegrationTests`: the request holds every value of the original and the reason, amounts as text |
 | R7 | `ReversalIntegrationTests`: posted on the date of approval, not of asking; next number; checker as poster; a failure after the insert leaves no journal, no used number, and a Pending request |
 | R8 | `ReversalIntegrationTests`: one branch, and several with RAK; the template and the RAK account changed in between. `ReversalTableTests`: the database refuses a changed side, amount, account, branch or role, and a missing line |
-| R9 | `ReversalIntegrationTests`: two keepers both undo, in tables of their own; one refuses and neither change stays; one that recorded nothing |
+| R9 | `ReversalIntegrationTests`: two keepers both undo, with changes of their own; one refuses and neither change stays. `eod/EodScenarioTests`: one that recorded nothing |
 | R10 | `ReversalIntegrationTests`: two attempts at once give one reversal. `ReversalTableTests`: a second reversal, and the reversal of a reversal, refused by the database |
 | R11 | `ReversalIntegrationTests`: the original's rows are equal before and after |
 | R12 | `eod/PostingsHeldIntegrationTests`: 409 while a run is active, still Pending, then approved on the next date; asking is possible meanwhile |

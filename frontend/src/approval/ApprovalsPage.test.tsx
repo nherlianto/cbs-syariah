@@ -42,13 +42,39 @@ const eod = approval({
   before: { businessDate: '2020-01-03' },
   after: { businessDate: '2020-01-03', nextBusinessDate: '2020-01-06' },
 })
+const line = (lineNumber: number, glAccountCode: string, glAccountName: string, branchCode: string, side: string, role = 'RAK') => ({
+  // In the order in which the database gives them back.
+  role, side, amount: '1500000.50', branchCode, lineNumber, glAccountCode, glAccountName,
+})
+const reversal = approval({
+  id: 46,
+  kind: 'JOURNAL_REVERSAL',
+  subjectType: 'JOURNAL',
+  subjectId: '12',
+  before: {
+    number: 12,
+    businessDate: '2020-01-03',
+    transactionType: 'TABUNGAN_CASH_DEPOSIT',
+    product: 'TABUNGAN_WADIAH',
+    reference: 'TAB-9',
+    postedBy: 'ujia.teller9',
+    postedByKind: 'STAFF',
+    lines: [
+      line(1, '101.02', 'Kas Teller', '002', 'DEBIT', 'CASH'),
+      line(2, '210.01', 'Tabungan Wadiah', '001', 'CREDIT', 'CUSTOMER_ACCOUNT'),
+      line(3, '190.01', 'RAK', '001', 'DEBIT'),
+      line(4, '190.01', 'RAK', '002', 'CREDIT'),
+    ],
+  },
+  after: { reason: 'Salah cabang' },
+})
 
 describe('the lists', () => {
   test.each([
     ['SUPERVISOR', 'Perlu saya periksa'],
     ['HQ', 'Perlu saya periksa'],
     ['TELLER', 'Permintaan saya'],
-    ['ACCOUNTING', 'Permintaan saya'],
+    ['ACCOUNTING', 'Perlu saya periksa'],
   ])('%s starts at "%s"', async (role, tab) => {
     await inbox(role, [])
     expect(screen.getByRole('tab', { name: tab, selected: true })).toBeVisible()
@@ -202,6 +228,54 @@ describe('an opened request', () => {
   })
 })
 
+describe('a request to reverse a journal', () => {
+  test('is listed by the journal', async () => {
+    await inbox('ACCOUNTING', [reversal])
+    await screen.findByText('Pembalikan jurnal')
+    expect(screen.getByRole('cell', { name: 'Jurnal 12' })).toBeVisible()
+  })
+
+  test('shows the reason and the whole journal, without comparing them', async () => {
+    await inbox('ACCOUNTING', [reversal])
+    await openRequest(46)
+    const shown = document.querySelector('main')!.textContent
+    for (const text of [
+      'Alasan pembalikanSalah cabang', 'Nomor jurnal12', 'Tanggal bisnis3 Januari 2020', 'Jenis transaksiTABUNGAN_CASH_DEPOSIT',
+      'ProdukTABUNGAN_WADIAH', 'ReferensiTAB-9', 'Dibukukan olehujia.teller9', 'Jenis pembukuStaf',
+      'Baris 1PeranCASHAkun GL101.02Nama akunKas TellerKantor cabang002SisiDebitJumlahRp1.500.000,50',
+      'Baris 2PeranCUSTOMER_ACCOUNTAkun GL210.01Nama akunTabungan WadiahKantor cabang001SisiKreditJumlahRp1.500.000,50',
+      'Baris 3PeranRAKAkun GL190.01Nama akunRAKKantor cabang001SisiDebitJumlahRp1.500.000,50',
+      'Baris 4PeranRAKAkun GL190.01Nama akunRAKKantor cabang002SisiKreditJumlahRp1.500.000,50',
+    ]) {
+      expect(shown).toContain(text)
+    }
+    expect(screen.queryByText('Sebelum')).toBeNull()
+    expect(screen.queryByText(/dihapus/i)).toBeNull()
+  })
+
+  test('says what approving does, and can be approved by ACCOUNTING', async () => {
+    const api = await inbox('ACCOUNTING', [reversal], { 'POST /api/approvals/46/approve': { body: { ...reversal, status: 'APPROVED' } } })
+    await openRequest(46)
+    await press('Setujui')
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Jurnal 12 langsung dibalik')
+    await press('Ya, setujui')
+    await waitFor(() => expect(api.to('POST /api/approvals/46/approve')).toHaveLength(1))
+    expect(await screen.findByText('Disetujui')).toBeVisible()
+  })
+
+  test.each([
+    ['ALREADY_REVERSED', /sudah dibalik/],
+    ['IS_A_REVERSAL', /adalah jurnal pembalik/],
+    ['POSTINGS_HELD', /Tutup hari sedang berjalan/],
+  ])('explains %s', async (code, text) => {
+    await inbox('ACCOUNTING', [reversal], { 'POST /api/approvals/46/approve': { status: 409, body: { code } } })
+    await openRequest(46)
+    await press('Setujui')
+    await press('Ya, setujui')
+    await shows(text)
+  })
+})
+
 describe('a request to close the day', () => {
   test('shows both dates and says what approving does', async () => {
     const api = await inbox('HQ', [eod], { 'POST /api/approvals/45/approve': { body: { ...eod, status: 'APPROVED' } } })
@@ -223,7 +297,7 @@ describe('a request to close the day', () => {
   })
 })
 
-// Every kind that the backend has (CustomerKind, StaffApprovalHandler, EodRunHandler).
+// Every kind that the backend has (CustomerKind, StaffApprovalHandler, EodRunHandler, ReversalHandler).
 describe.each([
   ['CUSTOMER_CREATE', 'Pendaftaran nasabah', true],
   ['CUSTOMER_CREATE_HIGH_RISK', 'Pendaftaran nasabah risiko tinggi', true],
@@ -236,8 +310,9 @@ describe.each([
   ['STAFF_MEMBER_CREATE', 'Penambahan staf', false],
   ['STAFF_MEMBER_UPDATE', 'Perubahan data staf', false],
   ['EOD_RUN', 'Tutup hari (EOD)', false],
+  ['JOURNAL_REVERSAL', 'Pembalikan jurnal', false],
 ])('the kind %s', (kind, label, registration) => {
-  const source = kind === 'EOD_RUN' ? eod : kind.startsWith('STAFF') ? staffUpdate : kind.startsWith('CUSTOMER_ENTITY') ? entityUpdate({ phone: '0210000009' }) : customerUpdate()
+  const source = kind === 'EOD_RUN' ? eod : kind === 'JOURNAL_REVERSAL' ? reversal : kind.startsWith('STAFF') ? staffUpdate : kind.startsWith('CUSTOMER_ENTITY') ? entityUpdate({ phone: '0210000009' }) : customerUpdate()
   const request = (changes = {}) => ({ ...source, id: 41, kind, before: kind.includes('UPDATE') ? source.before : null, ...changes })
 
   test('has its own name and can be decided', async () => {

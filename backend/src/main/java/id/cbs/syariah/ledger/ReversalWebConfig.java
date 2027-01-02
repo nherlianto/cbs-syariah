@@ -1,0 +1,28 @@
+package id.cbs.syariah.ledger;
+
+import id.cbs.syariah.security.CurrentStaff;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+/** Refuses other roles before a request is read, so they get 403 and learn nothing about the journal. */
+@Configuration
+class ReversalWebConfig implements WebMvcConfigurer {
+
+    @Override
+    public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(new HandlerInterceptor() {
+            @Override
+            public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+                if (!CurrentStaff.find().map(ReversalHandler::mayReverse).orElse(false)) {
+                    throw new AccessDeniedException("ACCOUNTING or HQ role required");
+                }
+                return true;
+            }
+        }).addPathPatterns(ReversalController.PATH);
+    }
+}

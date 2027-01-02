@@ -2,6 +2,7 @@ package id.cbs.syariah.eod;
 
 import static id.cbs.syariah.security.TestStaff.callAs;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import id.cbs.syariah.shared.Money;
 import java.math.BigDecimal;
@@ -95,5 +96,35 @@ class EodScenarioTests extends EodTest {
         assertThat(snapshot(A, FRIDAY)).isEqualTo(snapshot(B, FRIDAY)).isNotEmpty();
         assertThat(owner.fetchValue("select count(*) from journal where tenant_id = ?", A))
                 .isEqualTo(owner.fetchValue("select count(*) from journal where tenant_id = ?", B));
+    }
+
+    /** Issue #20, R18: a journal that never reached the subledger is corrected by reversing it. */
+    @Test
+    void aReversalCorrectsAMismatchAndEodThenCompletes() throws Exception {
+        deposit(A, "k1", "002", "100");
+        long wrong = callAs(teller(A), () -> tx.execute(s -> ledger.post(posting("salah", "001", "40")))).number();
+        assertThat(close(A, FRIDAY, MONDAY).get("failure_code")).isEqualTo("CONTROL_ACCOUNT_MISMATCH");
+
+        approve(hq2(A), askedToReverse(A, wrong)).andExpect(status().isOk());
+
+        assertClosed(close(A, FRIDAY, MONDAY), A, FRIDAY, MONDAY);
+        assertThat(snapshot(A, FRIDAY)).containsEntry("210.01 001", new BigDecimal("0.00"))
+                .containsEntry("210.01 002", new BigDecimal("-100.00"));
+    }
+
+    /** Issue #20, R18: the correction lands on today's date, and the subledger follows it. */
+    @Test
+    void reversingAJournalOfAClosedDateLeavesItsSnapshotAlone() throws Exception {
+        long number = deposit(A, "k1", "002", "100");
+        deposit(A, "k2", "002", "30");
+        assertClosed(close(A, FRIDAY, MONDAY), A, FRIDAY, MONDAY);
+        var friday = snapshot(A, FRIDAY);
+
+        approve(hq2(A), askedToReverse(A, number)).andExpect(status().isOk());
+
+        assertThat(wadiah.balances.get(A)).containsEntry("002", Money.of(30));
+        assertClosed(close(A, MONDAY, TUESDAY), A, MONDAY, TUESDAY);
+        assertThat(snapshot(A, FRIDAY)).isEqualTo(friday).containsEntry("210.01 002", new BigDecimal("-130.00"));
+        assertThat(snapshot(A, MONDAY)).containsEntry("210.01 002", new BigDecimal("-30.00"));
     }
 }

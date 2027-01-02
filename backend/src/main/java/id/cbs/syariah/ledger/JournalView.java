@@ -10,6 +10,8 @@ import java.util.List;
  * A posted journal as {@code GET /api/journals} returns it, with only the lines the caller may see.
  *
  * @param postedByKind {@code STAFF}, or {@code SYSTEM} for a journal EOD posted
+ * @param reverses the number of the journal this one reverses, or {@code null}
+ * @param reversedBy the number of the journal that reverses this one, or {@code null}
  * @param lines in line number order; for branch staff only their own branch's lines
  */
 record JournalView(
@@ -22,6 +24,8 @@ record JournalView(
         String reference,
         String postedBy,
         String postedByKind,
+        Long reverses,
+        Long reversedBy,
         List<Line> lines) {
 
     JournalView {
@@ -30,7 +34,7 @@ record JournalView(
 
     JournalView withLines(List<Line> visibleLines) {
         return new JournalView(number, businessDate, postedAt, transactionType, product, templateVersion, reference, postedBy,
-                postedByKind, visibleLines);
+                postedByKind, reverses, reversedBy, visibleLines);
     }
 
     /**

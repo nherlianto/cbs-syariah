@@ -16,6 +16,9 @@ const BY_CODE: Record<string, string> = {
     'Tanggal bisnis sudah berubah sejak permintaan ini dibuat, sehingga tutup hari ini tidak dapat disetujui. Tolak permintaan ini.',
   EOD_ALREADY_RUNNING: 'Tutup hari sedang berjalan. Tunggu sampai selesai.',
   POSTINGS_IN_PROGRESS: 'Masih ada transaksi yang sedang dibukukan, sehingga tutup hari belum dapat dimulai. Coba setujui lagi sebentar lagi.',
+  ALREADY_REVERSED: 'Jurnal ini sudah dibalik, sehingga tidak dapat dibalik lagi.',
+  IS_A_REVERSAL: 'Jurnal ini adalah jurnal pembalik, sehingga tidak dapat dibalik. Bukukan kembali transaksi yang benar.',
+  POSTINGS_HELD: 'Tutup hari sedang berjalan, sehingga belum ada yang dapat dibukukan. Coba setujui lagi setelah tutup hari selesai.',
   OTHER_SYSTEM_FAILED:
     'Sistem lain sedang gagal. Tidak ada yang berubah dan permintaan masih menunggu. Aman untuk menyetujuinya lagi nanti.',
 }

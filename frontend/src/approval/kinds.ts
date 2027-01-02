@@ -1,6 +1,6 @@
 import { describeCustomer } from '../customer/labels.ts'
 import { describeEntity } from '../customer/entity/labels.ts'
-import { formatDate } from '../format.ts'
+import { formatAmount, formatDate } from '../format.ts'
 import { flatten, rawText, type Section, type Values } from '../values.ts'
 
 export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED'
@@ -48,7 +48,9 @@ type Kind = {
   /** The values are an entity's, and not a person's. */
   isEntity?: boolean
   /** What approving does, for a kind that is not about a person or an entity. */
-  consequence?: (values: Values) => string
+  consequence?: (approval: Approval) => string
+  /** Everything there is to read, for a request that changes none of the values in `before`. They are then not compared. */
+  describeWhole?: (approval: Approval) => Section[]
 }
 
 /** Shown as warnings above the values, in words. */
@@ -89,6 +91,56 @@ const describeEod = (values: Values): Section[] => [
   },
 ]
 
+const JOURNAL_LABELS: Record<string, string> = {
+  number: 'Nomor jurnal',
+  businessDate: 'Tanggal bisnis',
+  transactionType: 'Jenis transaksi',
+  product: 'Produk',
+  reference: 'Referensi',
+  postedBy: 'Dibukukan oleh',
+  postedByKind: 'Jenis pembuku',
+}
+const LINE_LABELS: Record<string, string> = {
+  role: 'Peran',
+  glAccountCode: 'Akun GL',
+  glAccountName: 'Nama akun',
+  branchCode: 'Kantor cabang',
+  side: 'Sisi',
+  amount: 'Jumlah',
+}
+const JOURNAL_WORDS: Record<string, string> = { STAFF: 'Staf', SYSTEM: 'Sistem', DEBIT: 'Debit', CREDIT: 'Kredit' }
+function journalText(field: string, value: unknown): string {
+  if (typeof value !== 'string') return rawText(value)
+  if (field === 'businessDate') return formatDate(value)
+  if (field === 'amount') return formatAmount(value)
+  return field === 'side' || field === 'postedByKind' ? (JOURNAL_WORDS[value] ?? value) : rawText(value)
+}
+const describeJournal = (values: Values): Section[] => {
+  const { lines, ...head } = values
+  // The database keeps no order of fields, so the labels give it. A field without a label comes last.
+  const section = (title: string, of: Values, labels: Record<string, string>, prefix = ''): Section => ({
+    title,
+    lines: [...flatten({ ...Object.fromEntries(Object.keys(labels).filter((key) => key in of).map((key) => [key, of[key]])), ...of })].map(([path, value]) => ({ path: prefix + path, label: labels[path] ?? path, text: journalText(path, value) })),
+  })
+  return [
+    section('Jurnal yang dibalik', head, JOURNAL_LABELS),
+    ...(Array.isArray(lines) ? (lines as Values[]) : []).map(({ lineNumber, ...line }) =>
+      section(`Baris ${rawText(lineNumber)}`, line, LINE_LABELS, `lines.${rawText(lineNumber)}.`),
+    ),
+  ]
+}
+const describeReversal = ({ before, after }: Approval): Section[] => [
+  {
+    title: 'Permintaan',
+    lines: [...flatten(after)].map(([path, value]) => ({
+      path: `after.${path}`,
+      label: path === 'reason' ? 'Alasan pembalikan' : path,
+      text: rawText(value),
+    })),
+  },
+  ...describeJournal(before ?? {}),
+]
+
 const KINDS: Record<string, Kind> = {
   CUSTOMER_CREATE: { label: 'Pendaftaran nasabah', describe: describeRequestedCustomer, isRegistration: true },
   CUSTOMER_CREATE_HIGH_RISK: { label: 'Pendaftaran nasabah risiko tinggi', describe: describeRequestedCustomer, isRegistration: true },
@@ -103,8 +155,15 @@ const KINDS: Record<string, Kind> = {
   EOD_RUN: {
     label: 'Tutup hari (EOD)',
     describe: describeEod,
-    consequence: (values) =>
-      `Tutup hari langsung berjalan. Selama berjalan, transaksi tidak dapat dibukukan. Setelah selesai, tanggal bisnis menjadi ${formatDate(String(values.nextBusinessDate))}.`,
+    consequence: ({ after }) =>
+      `Tutup hari langsung berjalan. Selama berjalan, transaksi tidak dapat dibukukan. Setelah selesai, tanggal bisnis menjadi ${formatDate(String(after.nextBusinessDate))}.`,
+  },
+  JOURNAL_REVERSAL: {
+    label: 'Pembalikan jurnal',
+    describe: describeJournal,
+    describeWhole: describeReversal,
+    consequence: ({ subjectId }) =>
+      `Jurnal ${subjectId} langsung dibalik: semua barisnya dibukukan kembali di sisi sebaliknya pada tanggal bisnis hari ini. Pembalikan tidak dapat dibatalkan.`,
   },
 }
 
@@ -117,6 +176,7 @@ export const describeUnknown = (values: Values): Section[] => [
 
 /** Whose record it is, without ever giving a NIK or NPWP. */
 export function subjectOf(approval: Approval): string {
+  if (approval.kind === 'JOURNAL_REVERSAL') return `Jurnal ${approval.subjectId}`
   const kind = kindOf(approval)
   const values = approval.before ?? approval.after
   const name = kind?.isEntity ? values.name : values.fullName

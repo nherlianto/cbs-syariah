@@ -790,7 +790,8 @@ class LedgerPostingIntegrationTests {
 
         assertThat(foreignKeys.getValues("conname", String.class)).containsExactlyInAnyOrder(
                 "journal_template_line_template_fkey", "journal_template_line_gl_account_fkey",
-                "journal_template_fkey", "journal_line_journal_fkey", "journal_line_gl_account_fkey");
+                "journal_template_fkey", "journal_line_journal_fkey", "journal_line_gl_account_fkey",
+                "journal_reverses_fkey");
         assertThat(foreignKeys).allSatisfy(fk -> {
             assertThat(fk.get("first_column", String.class)).as("%s", fk.get("conname")).isEqualTo("tenant_id");
             assertThat(fk.get("first_referenced", String.class)).as("%s", fk.get("conname")).isEqualTo("tenant_id");

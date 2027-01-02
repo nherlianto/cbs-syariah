@@ -18,6 +18,13 @@ ADR 0003 makes the ledger real-time and append-only. This records the shape of w
 
 **Reversals are whole, approved, and final.** A reversal offsets the entire original journal on today's business date and links to it. It is an Approval Request (ADR 0011). A journal can be reversed once, and a reversal cannot itself be reversed: the correct entry is posted again instead. A partial correction is an ordinary new journal.
 
+_Added by issue #20:_
+
+- _A reversal copies the original's lines, RAK included, and swaps their sides. Today's template and RAK account play no part, because they may have changed. It keeps the original's transaction type, product, template version and reference, and the database refuses one that does not offset its original._
+- _Each module that keeps records beside the journals undoes its own part through `SubledgerReversal`, in the same transaction, or refuses, and then nothing is reversed. The ledger asks all of them, since one journal can touch several. A module that recorded nothing for the journal does nothing: that is a mismatch, which a reversal corrects. A product with `SubledgerTotals` and no `SubledgerReversal` stops the application from starting._
+- _ACCOUNTING and HQ ask for and check reversals in every branch. Whoever posted the journal may ask, but not check._
+- _The original's idempotency key stays used. The correct entry takes a new one._
+
 **The ledger never rounds.** Callers post `Money` amounts that are already rounded, each in a role from the journal template. When a calculation spread over many accounts leaves a remainder, such as a bagi hasil distribution, the caller posts it in the ROUNDING role, which the template maps to the rounding GL account. The ledger rejects a journal that does not balance rather than adjusting it.
 
 ## Considered Options
