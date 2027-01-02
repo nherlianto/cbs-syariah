@@ -9,4 +9,11 @@ import java.time.LocalDate;
  * @param reference the reference it was posted with
  * @param businessDate the date the reversal posts on, which may be later than the original's
  */
-public record ReversedJournal(long number, String reference, LocalDate businessDate) {}
+public record ReversedJournal(long number, String reference, LocalDate businessDate) {
+
+    /** Leaves out the reference, which may lead to a customer. */
+    @Override
+    public String toString() {
+        return "ReversedJournal[number=" + number + ", businessDate=" + businessDate + "]";
+    }
+}

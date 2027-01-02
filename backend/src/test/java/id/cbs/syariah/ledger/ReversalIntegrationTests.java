@@ -50,13 +50,14 @@ class ReversalIntegrationTests extends ReversalTest {
     @Test
     void aFailureAfterTheInsertLeavesNothing() throws Exception {
         long request = asked(accounting(A), deposit(A, "k1"));
-        owner.execute("alter table audit_record add constraint uji check (action <> 'JOURNAL_REVERSED')");
+        owner.execute("alter table audit_record add constraint uji_reversal_refused check (action <> 'JOURNAL_REVERSED')");
         try {
-            assertThatThrownBy(() -> approve(hq(A), request)).isInstanceOf(Exception.class);
+            assertThatThrownBy(() -> approve(hq(A), request)).hasStackTraceContaining("uji_reversal_refused");
         } finally {
-            owner.execute("alter table audit_record drop constraint uji");
+            owner.execute("alter table audit_record drop constraint uji_reversal_refused");
         }
 
+        assertThat(wadiahKeeper.asked).hasSize(1);
         assertThat(journals(A)).isOne();
         assertThat(notes(A)).isZero();
         assertThat(statusOf(request)).isEqualTo("PENDING");
@@ -152,6 +153,38 @@ class ReversalIntegrationTests extends ReversalTest {
         assertThat(journals(A)).isEqualTo(2);
     }
 
+    @Test
+    void whatAskingChecksIsCheckedAgainWhenReversing() throws Exception {
+        long number = deposit(A, "k1");
+        long reversal = reverse(A, number);
+
+        assertThat(attempt(reversal)).isInstanceOfSatisfying(ReversalConflictException.class,
+                e -> assertThat(e.reason()).isEqualTo(ReversalConflictException.Reason.IS_A_REVERSAL));
+        assertThat(attempt(number)).isInstanceOfSatisfying(ReversalConflictException.class,
+                e -> assertThat(e.reason()).isEqualTo(ReversalConflictException.Reason.ALREADY_REVERSED));
+    }
+
+    /** Someone asks while the earlier request is being approved, and has already found the journal not reversed. */
+    @Test
+    void askingWhileTheJournalIsBeingReversedLeavesNoRequest() throws Exception {
+        long number = deposit(A, "k1");
+        long request = asked(accounting(A), number);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var second = owner.transactionResult(approval -> {
+                approval.dsl().execute("select 1 from approval_request where id = ? for update", request);
+                var asking = pool.submit(() -> ask(hq(A), number, BODY));
+                await().atMost(Duration.ofSeconds(8)).pollInterval(Duration.ofMillis(25)).until(() -> waiting() == 1);
+                approval.dsl().execute(ReversalTableTests.head(2, "REVERSAL:1", "1"));
+                approval.dsl().execute(ReversalTableTests.lines(2));
+                approval.dsl().execute("update approval_request set status = 'APPROVED', decided_by = 'ujra.hq', decided_at = now()"
+                        + " where id = ?", request);
+                return asking;
+            });
+            second.get(10, TimeUnit.SECONDS).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ALREADY_REVERSED"));
+        }
+        assertThat(owner.fetchValue("select count(*) from approval_request where tenant_id = ?", A)).isEqualTo(1L);
+    }
+
     private Object attempt(long number) {
         // The keepers' notes would block the second attempt before it came to the counter.
         try {
@@ -204,6 +237,7 @@ class ReversalIntegrationTests extends ReversalTest {
 
         approve(hq(A), request).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POSTINGS_HELD"));
 
+        assertThat(statusOf(request)).isEqualTo("PENDING");
         assertThat(journals(A)).isOne();
         assertThat(notes(A)).isZero();
     }

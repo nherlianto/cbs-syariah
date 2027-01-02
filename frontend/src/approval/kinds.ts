@@ -117,9 +117,10 @@ function journalText(field: string, value: unknown): string {
 }
 const describeJournal = (values: Values): Section[] => {
   const { lines, ...head } = values
+  // The database keeps no order of fields, so the labels give it. A field without a label comes last.
   const section = (title: string, of: Values, labels: Record<string, string>, prefix = ''): Section => ({
     title,
-    lines: [...flatten(of)].map(([path, value]) => ({ path: prefix + path, label: labels[path] ?? path, text: journalText(path, value) })),
+    lines: [...flatten({ ...Object.fromEntries(Object.keys(labels).filter((key) => key in of).map((key) => [key, of[key]])), ...of })].map(([path, value]) => ({ path: prefix + path, label: labels[path] ?? path, text: journalText(path, value) })),
   })
   return [
     section('Jurnal yang dibalik', head, JOURNAL_LABELS),

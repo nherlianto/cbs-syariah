@@ -33,8 +33,11 @@ class ReversalRequests {
         currentTenant.require();
         var journal = check.requireReversible(number);
         var poster = journal.postedByKind().equals("STAFF") ? journal.postedBy() : null;
-        return approvals.request(new NewApprovalRequest(ReversalHandler.KIND, JournalInquiry.SUBJECT_TYPE,
+        long request = approvals.request(new NewApprovalRequest(ReversalHandler.KIND, JournalInquiry.SUBJECT_TYPE,
                 String.valueOf(number), poster, asValues(journal), Map.of(ReversalHandler.REASON, reason)), maker);
+        // An earlier request may have been approved while this one waited for it.
+        check.requireReversible(number);
+        return request;
     }
 
     /** What the checker sees of the journal. Amounts are text, so that none loses a digit in JSON. */

@@ -25,9 +25,12 @@ class ReversalController {
     static final String PATH = "/api/journals/{number}/reversals";
     static final int MAX_REASON_LENGTH = 500;
 
+    /** No control characters, nor the marks that turn text around, with which a reason could read differently to the checker. */
+    static final String PLAIN_TEXT = "[^\\p{Cc}\\x{202A}-\\x{202E}\\x{2066}-\\x{2069}]*";
+
     record Reversal(
             @NotBlank @Size(max = MAX_REASON_LENGTH)
-                    @Pattern(regexp = "\\P{Cntrl}*", message = "must not contain control characters")
+                    @Pattern(regexp = PLAIN_TEXT, message = "must not contain control characters")
                     String reason) {}
 
     record ApprovalRequested(long approvalRequestId) {}

@@ -43,7 +43,8 @@ const eod = approval({
   after: { businessDate: '2020-01-03', nextBusinessDate: '2020-01-06' },
 })
 const line = (lineNumber: number, glAccountCode: string, glAccountName: string, branchCode: string, side: string, role = 'RAK') => ({
-  lineNumber, role, glAccountCode, glAccountName, branchCode, side, amount: '1500000.50',
+  // In the order in which the database gives them back.
+  role, side, amount: '1500000.50', branchCode, lineNumber, glAccountCode, glAccountName,
 })
 const reversal = approval({
   id: 46,
@@ -243,7 +244,8 @@ describe('a request to reverse a journal', () => {
       'ProdukTABUNGAN_WADIAH', 'ReferensiTAB-9', 'Dibukukan olehujia.teller9', 'Jenis pembukuStaf',
       'Baris 1PeranCASHAkun GL101.02Nama akunKas TellerKantor cabang002SisiDebitJumlahRp1.500.000,50',
       'Baris 2PeranCUSTOMER_ACCOUNTAkun GL210.01Nama akunTabungan WadiahKantor cabang001SisiKreditJumlahRp1.500.000,50',
-      'Baris 3', 'Baris 4PeranRAKAkun GL190.01Nama akunRAKKantor cabang002SisiKredit',
+      'Baris 3PeranRAKAkun GL190.01Nama akunRAKKantor cabang001SisiDebitJumlahRp1.500.000,50',
+      'Baris 4PeranRAKAkun GL190.01Nama akunRAKKantor cabang002SisiKreditJumlahRp1.500.000,50',
     ]) {
       expect(shown).toContain(text)
     }

@@ -84,8 +84,12 @@ class ReversalTableTests extends ReversalTest {
     @Test
     void aReversalKeepsWhatTheOriginalWasFor() {
         deposit(A, "k1");
+        owner.execute("insert into journal_template (tenant_id, transaction_type, product, version, effective_from)"
+                + " values (?, 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', 2, date '2021-01-01')", A);
 
         for (var changed : List.of(
+                head(2, "REVERSAL:1", "1").replace("product, template_version, 'R", "product, 2, 'R"),
+                head(2, "REVERSAL:1", "1").replace("posted_by, line_count, 1 from", "posted_by, line_count + 1, 1 from"),
                 head(2, "REVERSAL:1", "1").replace("template_version, 'REVERSAL:1', reference", "template_version, 'REVERSAL:1', 'lain'"),
                 head(2, "REVERSAL:1", "1").replace("posted_at, transaction_type, product, template_version, 'R",
                         "posted_at, transaction_type, 'TABUNGAN_MUDHARABAH', template_version, 'R"),
@@ -108,7 +112,10 @@ class ReversalTableTests extends ReversalTest {
         deposit(A, "k1");
         deposit(A, "k2");
 
-        assertRefused("journal", "update journal set reverses = 1, idempotency_key = 'REVERSAL:1' where number = 2");
+        var update = "update journal set reverses = 1, idempotency_key = 'REVERSAL:1' where number = 2";
+        assertThatThrownBy(() -> callAs(hq(A), () -> tx.execute(s -> dsl.execute(update))))
+                .hasStackTraceContaining("permission denied for table journal");
+        assertThatThrownBy(() -> owner.execute(update)).hasStackTraceContaining("journal is append-only: UPDATE is not allowed");
         assertThat(journal(A, 2).get("reverses")).isNull();
     }
 }

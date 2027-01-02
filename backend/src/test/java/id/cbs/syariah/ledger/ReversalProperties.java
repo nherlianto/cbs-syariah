@@ -83,12 +83,16 @@ class ReversalProperties {
             post("kept" + i, kept.get(i));
         }
         var before = current();
+        assertThat(before).isNotEmpty();
         var numbers = new ArrayList<Long>();
         for (int i = 0; i < reversed.size(); i++) {
             numbers.add(post("reversed" + i, reversed.get(i)));
         }
 
-        numbers.forEach(number -> callAs(STAFF, () -> tx.execute(s -> reversals.reverse(number, STAFF.username()))));
+        for (var number : numbers) {
+            var reversal = callAs(STAFF, () -> tx.execute(s -> reversals.reverse(number, STAFF.username())));
+            assertThat(reversal.number()).isGreaterThan(numbers.getLast());
+        }
 
         // An account that only the reversed journals touched has a balance of zero, where it had none before.
         var after = current();

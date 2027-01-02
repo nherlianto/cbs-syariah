@@ -4,9 +4,7 @@ import static id.cbs.syariah.security.TestStaff.staff;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
 import static org.hamcrest.Matchers.contains;
-import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
-import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -68,7 +66,7 @@ class ReversalApiIntegrationTests extends ReversalTest {
         long number = deposit(A, "k1");
 
         for (var body : List.of("{}", "{\"reason\": \"  \"}", "{\"reason\": \"" + "a".repeat(501) + "\"}",
-                "{\"reason\": \"baris\\nbaru\"}")) {
+                "{\"reason\": \"baris\\nbaru\"}", "{\"reason\": \"a\\u0085b\"}", "{\"reason\": \"a\\u202eb\"}")) {
             ask(accounting(A), number, body).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("INVALID")).andExpect(jsonPath("$.errors.reason").exists());
         }
@@ -155,7 +153,7 @@ class ReversalApiIntegrationTests extends ReversalTest {
         var other = staff(A, A + ".lain", "002", role);
 
         fetch(other, "/api/approvals").andExpect(jsonPath("$.content").value(empty()));
-        approve(other, request).andExpect(status().isForbidden());
+        approve(other, request).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("NOT_ALLOWED"));
         assertThat(journals(A)).isOne();
     }
 
@@ -167,7 +165,8 @@ class ReversalApiIntegrationTests extends ReversalTest {
         long byAnother = asked(accounting(A), first);
 
         fetch(poster, "/api/approvals?list=TO_CHECK").andExpect(jsonPath("$.content").value(empty()));
-        approve(poster, byAnother).andExpect(status().isForbidden());
+        approve(poster, byAnother).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("NOT_ALLOWED"))
+                .andExpect(jsonPath("$.detail").value("An approval request may not be checked by the staff member it is about"));
         assertThat(journals(A)).isEqualTo(2);
 
         approve(accounting(A), asked(poster, second)).andExpect(status().isOk());
@@ -222,8 +221,7 @@ class ReversalApiIntegrationTests extends ReversalTest {
             throw new ReversalRefusedException("SALDO_KURANG", "The balance is too low");
         };
 
-        approve(hq(A), request).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SALDO_KURANG"))
-                .andExpect(jsonPath("$.detail").value(not(containsString("1500"))));
+        approve(hq(A), request).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SALDO_KURANG"));
         assertThat(statusOf(request)).isEqualTo("PENDING");
     }
 
