@@ -30,9 +30,11 @@ export const roleLabel = (role: string) => ROLE_LABELS[role] ?? role
 
 const hasAny = (staff: Staff, roles: string[]) => staff.roles.some((role) => roles.includes(role))
 
-// What to offer, not what is permitted: the backend checks every call (CustomerRoleInterceptor).
+// What to offer, not what is permitted: the backend checks every call (CustomerRoleInterceptor, TabunganRoleInterceptor).
 export const mayMakeCustomers = (staff: Staff) => hasAny(staff, ['TELLER', 'BACKOFFICE'])
 export const mayReadCustomers = (staff: Staff) => hasAny(staff, ['TELLER', 'BACKOFFICE', 'SUPERVISOR', 'HQ'])
+export const mayOpenAccounts = (staff: Staff) => hasAny(staff, ['TELLER', 'BACKOFFICE'])
+export const mayReadAccounts = (staff: Staff) => hasAny(staff, ['TELLER', 'BACKOFFICE', 'SUPERVISOR', 'HQ'])
 export const isHq = (staff: Staff) => hasAny(staff, ['HQ'])
 /** Some kind of Approval Request exists that this role checks. */
-export const checksRequests = (staff: Staff) => hasAny(staff, ['SUPERVISOR', 'HQ', 'ACCOUNTING'])
+export const checksRequests = (staff: Staff) => hasAny(staff, ['SUPERVISOR', 'HQ', 'ACCOUNTING', 'DPS'])

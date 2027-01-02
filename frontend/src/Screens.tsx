@@ -4,13 +4,15 @@ import { createBrowserRouter, Link, Navigate, Outlet, RouterProvider, useLocatio
 import { ApprovalsPage } from './approval/ApprovalsPage.tsx'
 import { CorrectionProvider } from './approval/CorrectionState.tsx'
 import { useSession } from './auth/session.ts'
-import { mayMakeCustomers, mayReadCustomers, roleLabel, useStaff, type Staff } from './auth/useStaff.ts'
+import { mayMakeCustomers, mayOpenAccounts, mayReadAccounts, mayReadCustomers, roleLabel, useStaff, type Staff } from './auth/useStaff.ts'
 import { ChangePage } from './customer/ChangePage.tsx'
 import { CustomerPage } from './customer/CustomerPage.tsx'
 import { RegisterEntityPage } from './customer/entity/RegisterEntityPage.tsx'
 import { RegisterPage } from './customer/RegisterPage.tsx'
 import { SearchPage } from './customer/SearchPage.tsx'
 import { SearchProvider } from './customer/SearchState.tsx'
+import { AccountPage } from './deposit/AccountPage.tsx'
+import { OpenPage } from './deposit/OpenPage.tsx'
 
 type Screen = { path: string; menu?: string; allowed: (staff: Staff) => boolean; element: ReactNode }
 
@@ -21,6 +23,8 @@ const SCREENS: Screen[] = [
   { path: '/customers/entities/new', menu: 'Daftarkan badan usaha', allowed: mayMakeCustomers, element: <RegisterEntityPage /> },
   { path: '/customers/:cifNumber', allowed: mayReadCustomers, element: <CustomerPage /> },
   { path: '/customers/:cifNumber/edit', allowed: mayMakeCustomers, element: <ChangePage /> },
+  { path: '/customers/:cifNumber/tabungan/new', allowed: mayOpenAccounts, element: <OpenPage /> },
+  { path: '/tabungan/:accountNumber', allowed: mayReadAccounts, element: <AccountPage /> },
   { path: '/approvals', menu: 'Persetujuan', allowed: () => true, element: <ApprovalsPage /> },
 ]
 

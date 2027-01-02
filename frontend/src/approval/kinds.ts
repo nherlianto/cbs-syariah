@@ -1,4 +1,5 @@
 import { describeCustomer } from '../customer/labels.ts'
+import { describeOpening, describeProduct } from '../deposit/labels.ts'
 import { describeEntity } from '../customer/entity/labels.ts'
 import { formatAmount, formatDate } from '../format.ts'
 import { flatten, rawText, type Section, type Values } from '../values.ts'
@@ -141,6 +142,12 @@ const describeReversal = ({ before, after }: Approval): Section[] => [
   ...describeJournal(before ?? {}),
 ]
 
+/** The account does not exist yet, so the request tells whose it will be. */
+const openingKind: Omit<Kind, 'label'> = {
+  describe: describeOpening,
+  consequence: ({ after }) => `Rekening ${rawText(after.productName)} atas nama ${rawText(after.fullName)} langsung dibuka dengan saldo nol.`,
+}
+
 const KINDS: Record<string, Kind> = {
   CUSTOMER_CREATE: { label: 'Pendaftaran nasabah', describe: describeRequestedCustomer, isRegistration: true },
   CUSTOMER_CREATE_HIGH_RISK: { label: 'Pendaftaran nasabah risiko tinggi', describe: describeRequestedCustomer, isRegistration: true },
@@ -152,6 +159,14 @@ const KINDS: Record<string, Kind> = {
   CUSTOMER_ENTITY_UPDATE_HIGH_RISK: { ...entityKind, label: 'Perubahan data badan usaha risiko tinggi' },
   STAFF_MEMBER_CREATE: { label: 'Penambahan staf', describe: describeStaff },
   STAFF_MEMBER_UPDATE: { label: 'Perubahan data staf', describe: describeStaff },
+  TABUNGAN_PRODUCT: {
+    label: 'Produk tabungan',
+    describe: describeProduct,
+    consequence: ({ after }) =>
+      `${rawText(after.name)} versi ${rawText(after.version)} langsung berlaku untuk rekening yang dibuka sesudahnya. Rekening yang sudah ada tidak berubah. Persetujuan ini dicatat sebagai persetujuan DPS.`,
+  },
+  TABUNGAN_OPEN: { ...openingKind, label: 'Pembukaan tabungan' },
+  TABUNGAN_OPEN_HIGH_RISK: { ...openingKind, label: 'Pembukaan tabungan nasabah risiko tinggi' },
   EOD_RUN: {
     label: 'Tutup hari (EOD)',
     describe: describeEod,
@@ -177,6 +192,7 @@ export const describeUnknown = (values: Values): Section[] => [
 /** Whose record it is, without ever giving a NIK or NPWP. */
 export function subjectOf(approval: Approval): string {
   if (approval.kind === 'JOURNAL_REVERSAL') return `Jurnal ${approval.subjectId}`
+  if (approval.kind === 'TABUNGAN_PRODUCT') return `Produk ${approval.subjectId}`
   const kind = kindOf(approval)
   const values = approval.before ?? approval.after
   const name = kind?.isEntity ? values.name : values.fullName
