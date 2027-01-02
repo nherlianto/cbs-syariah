@@ -60,7 +60,7 @@ The `security` module's transaction manager runs `SET LOCAL app.tenant_id` at th
 
 A sensitive action goes through the `approval` module (ADR 0011): the owning module checks it, calls `Approvals.request(...)` in its transaction, and registers an `ApprovalHandler` for the kind, which applies the change when a checker approves. `staff` is the example to follow. When the record belongs to a branch, pass that branch in the request (`NewApprovalRequest.branchCode`), so that other branches never see it; `customer` is the example.
 
-EOD (ADR 0006) starts with `POST /api/eod/runs` and an approval; each run is a Spring Batch job whose steps are in `EodSteps`. A step runs in one transaction that first checks that its run is still the one at work, can be repeated, and fails only with an `EodStepFailedException` code, because Batch's tables (schema `batch`, managed by Flyway) have no tenant and must never hold a tenant's data. Work that acts as EOD enters `TenantScope.runAsSystem(tenantId, SystemActor.EOD, ...)`; `SystemAccessTests` lists who may. A product module that keeps a subledger provides a `SubledgerTotals` bean and its tenants' `control_account` rows, or EOD fails on the difference.
+EOD (ADR 0006) starts with `POST /api/eod/runs` and an approval; each run is a Spring Batch job whose steps are in `EodSteps`. A step runs in one transaction that first checks that its run is still the one at work, can be repeated, and fails only with an `EodStepFailedException` code, because Batch's tables (schema `batch`, managed by Flyway) have no tenant and must never hold a tenant's data. Work that acts as EOD enters `TenantScope.runAsSystem(tenantId, SystemActor.EOD, ...)`; `SystemAccessTests` lists who may. A product module that keeps a subledger provides a `SubledgerTotals` bean and its tenants' `control_account` rows, or EOD fails on the difference. It also provides a `SubledgerReversal` bean with the product's name, which undoes its part when a journal is reversed, or the application does not start; so does any other module that keeps records beside the journals.
 
 ## Tenancy invariants
 
@@ -75,7 +75,7 @@ EOD (ADR 0006) starts with `POST /api/eod/runs` and an approval; each run is a S
 Every change that moves money preserves all of these:
 
 - **Atomic posting.** The subledger change and its balanced journal commit in the same DB transaction, through the ledger module's posting API.
-- **Append-only.** A posted journal is corrected by a reversal journal.
+- **Append-only.** A posted journal is corrected by a reversal journal, which only an approval posts (`POST /api/journals/{number}/reversals`).
 - **Balanced.** Debits equal credits for every journal.
 - **Templated.** GL accounts come from the configured journal template for the transaction type, never from accounts hard-coded in code.
 - **Money.** Amounts use the `Money` type (`BigDecimal`, IDR) and are stored as `NUMERIC(19,2)`. Intermediate calculations keep full precision and round once, half-up, at posting time; the remainder goes to the rounding GL account.
@@ -96,7 +96,7 @@ Every change that moves money preserves all of these:
 
 - Customer data and production systems stay in Indonesia (ADR 0007). That includes any third-party logging, monitoring, or AI service.
 - Every action, including viewing customer data, is written to the audit log with tenant, user, branch, business date, and timestamp.
-- Staff see only their own tenant's data, and within it only their own branch unless they hold an HQ role. One exception: ACCOUNTING sees every branch's journals, in journal inquiry only. The platform operator role never sees customer data.
+- Staff see only their own tenant's data, and within it only their own branch unless they hold an HQ role. One exception: ACCOUNTING sees every branch's journals, in journal inquiry and to ask for and check reversals, and nothing else of other branches. The platform operator role never sees customer data.
 - Sensitive actions (account opening, financing disbursement, reversals, parameter changes, over-limit cash) require maker-checker approval.
 
 ## Testing financial logic
