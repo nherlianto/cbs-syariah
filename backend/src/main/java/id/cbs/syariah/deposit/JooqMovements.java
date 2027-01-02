@@ -58,7 +58,7 @@ class JooqMovements {
     void add(Movement m) {
         dsl.execute("insert into tabungan_movement (account_number, sequence, type, amount, balance_after, cash_branch_code, business_date,"
                         + " occurred_at, made_by, journal_number, idempotency_key, reverses)"
-                        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, cast(? as bigint), ?, cast(? as integer))",
+                        + " values (?, ?, ?, ?, ?, ?, ?, cast(? as timestamptz), ?, cast(? as bigint), ?, cast(? as integer))",
                 m.accountNumber(), m.sequence(), m.type().name(), m.amount().amount(), m.balanceAfter().amount(), m.cashBranchCode(),
                 m.businessDate(), OffsetDateTime.ofInstant(m.occurredAt(), ZoneOffset.UTC), m.madeBy(), m.journalNumber(),
                 m.idempotencyKey(), m.reverses());

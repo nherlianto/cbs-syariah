@@ -41,7 +41,7 @@ class JooqAccounts {
     void insert(Account a, Opening opening) {
         dsl.execute("insert into tabungan_account (account_number, cif_number, product_code, product_version, branch_code, opened_on,"
                         + " balance, akad_confirmed, maker, checker, approval_request_id, created_at)"
-                        + " values (?, ?, ?, ?, ?, ?, ?, true, ?, ?, ?, ?)",
+                        + " values (?, ?, ?, ?, ?, ?, ?, true, ?, ?, ?, cast(? as timestamptz))",
                 a.accountNumber(), a.cifNumber(), a.productCode(), a.productVersion(), a.branchCode(), a.openedOn(), a.balance().amount(),
                 opening.maker(), opening.checker(), opening.approvalRequestId(), OffsetDateTime.ofInstant(opening.at(), ZoneOffset.UTC));
     }

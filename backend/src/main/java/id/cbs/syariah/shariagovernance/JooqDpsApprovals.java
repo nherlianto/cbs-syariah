@@ -48,7 +48,7 @@ class JooqDpsApprovals implements DpsApprovals {
         var today = businessDates.today();
         var now = clock.instant();
         long id = dsl.fetchSingle("insert into dps_approval (subject_type, subject_id, fatwa, opinion_number, opinion_date, approved_by,"
-                        + " business_date, approval_request_id, recorded_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?) returning id",
+                        + " business_date, approval_request_id, recorded_at) values (?, ?, ?, ?, ?, ?, ?, ?, cast(? as timestamptz)) returning id",
                 approval.subjectType(), approval.subjectId(), approval.fatwa(), approval.opinionNumber(), approval.opinionDate(),
                 member.username(), today, approval.approvalRequestId(), OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
                 .get(0, Long.class);
