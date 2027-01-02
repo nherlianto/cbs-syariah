@@ -130,7 +130,7 @@ C1. **Language of the screens.** The few words on screen today are English. No d
 - Option C: both, with a switch. Each text is written and checked twice, on every screen from now on.
 
 Owner: product
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C2. **Changing a customer, and correcting a rejected registration.** The first screens were agreed as registration, search and the inbox (#35, C2). The API can already change a customer, and the inbox has to show such requests anyway.
 - Option A (recommended): include both (R16, R17). They reuse the same form. Without them, a typo found by the checker means typing more than 20 fields again, and a wrong address cannot be corrected in the browser.
