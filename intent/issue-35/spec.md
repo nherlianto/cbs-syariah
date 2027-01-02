@@ -2,7 +2,7 @@
 
 From: intent.md (issue #35).
 
-The requirements below assume the recommended option of each area of concern. If a decision goes another way, they change with it on this PR.
+The requirements below follow the decisions recorded under Areas of concern.
 
 Terms used below, beyond `GLOSSARY.md`:
 
@@ -146,7 +146,7 @@ Approving, rejecting and withdrawing use `/api/approvals`, as for staff. Errors 
 | Money | Income and net worth use `Money` and `NUMERIC(19,2)` |
 | Customer data stays in Indonesia | Stored only in the database. Never in logs, URLs or error messages (R3, R18). No outside service is called |
 | Every action is audited | R8, R20, R21 |
-| Staff see only their own branch | R16, R17. R8 is the one exception, for C5 to decide |
+| Staff see only their own branch | R16, R17. R8 is the one exception, as decided in C5 |
 | Platform operator never sees customer data | R16 |
 | Maker-checker | R1, R9. `CLAUDE.md` does not list customer data among the sensitive actions, but the AB NG manual has every CIF change authorised by a second person |
 | POJK 8/2023 | Pasal 20: R12, R13. Pasal 25: R3. Pasal 35 to 39: R12, R14. What is still missing is listed below |
@@ -173,39 +173,39 @@ C1. **Which customers come first.** A CIF can be an individual or an entity. Ent
 - Option B: individuals and entities together, with beneficial owners. Tabungan starts later, and the change to review is about twice as large.
 
 Owner: product
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C2. **Back-office screens.** The application has a login and a home page, and no screens for any banking function. Staff changes and approvals are also API only.
 - Option A (recommended): API only here, then a separate issue for the first screens: customer registration, search, and the approval inbox. Each part gets its own review.
 - Option B: include those screens in this issue. There is something to show sooner, but one larger change to review.
 
 Owner: product
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C3. **Who registers and who approves.** No document says which roles handle customer data, and there is no customer service role.
 - Option A (recommended): TELLER and BACKOFFICE register and change. SUPERVISOR of the same branch, or HQ, approves.
 - Option B: also let SUPERVISOR register. That helps a small branch, but where there is only one supervisor, HQ must approve what they enter.
 
 Owner: security
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C4. **Risk level.** POJK 8/2023 requires customers to be grouped by risk and makes a PEP high risk. For a foreign PEP, and a domestic one with higher risk, a senior officer must approve the relationship. It does not say how to score the other factors, and the bank's own criteria are not in the repository.
 - Option A (recommended): the maker chooses the level and gives a reason, and the checker confirms it. A PEP is always HIGH. HQ acts as the senior officer and approves every HIGH customer.
 - Option B: the system scores the level from occupation, location, business and so on. It is more consistent, but each BPRS must first supply its scoring table.
 
 Owner: compliance
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C5. **A person who is already a customer of another branch.** There is one CIF per person, but staff see only their own branch. A refusal therefore reveals that the person banks elsewhere in the same BPRS.
 - Option A (recommended): show the CIF number and home branch code, nothing else, and audit it. Staff can then contact that branch.
 - Option B: say only that the registration cannot continue and HQ must be asked. It reveals less, but every such case goes to HQ.
 
 Owner: security
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C6. **Encryption of customer data.** The NIK, mother's maiden name and income are stored in `customer`, and also in the Approval Requests and audit log, which keep before and after values.
 - Option A (recommended): rely on encrypted disks and backups, tenant isolation, and the audit log. Disk encryption becomes a deployment requirement.
 - Option B: also encrypt those fields inside the application, in all three places. It protects against someone who can read the database directly, but needs key management, and a NIK could only be searched in full.
 
 Owner: security
-Decision: pending
+Decision: Option A (2027-01-02).
