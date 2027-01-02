@@ -82,6 +82,14 @@ _Avoid_: deposits (ambiguous with deposito), liabilities
 A savings account withdrawable at any time, under either wadiah or mudharabah.
 _Avoid_: savings account, current account
 
+**Product Version**:
+The terms of a product from one DPS approval until the next; an account keeps the version it was opened under.
+_Avoid_: product update, product revision
+
+**Movement** (Mutasi):
+One change of a tabungan's balance, made by one journal; never changed afterwards, and corrected only by the movement of a reversal.
+_Avoid_: transaction (overloaded), mutation
+
 **Deposito**:
 A mudharabah time deposit with a fixed tenor (1, 3, 6 or 12 months), optionally rolled over at maturity.
 _Avoid_: time deposit, fixed deposit, term deposit

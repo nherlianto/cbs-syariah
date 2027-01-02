@@ -267,6 +267,17 @@
       "attributes": {"tenant": ["bprsa"], "branch": ["002"]}
     },
     {
+      "username": "bprsa.dps1",
+      "enabled": true,
+      "firstName": "Dev DPS",
+      "lastName": "A",
+      "email": "bprsa.dps1@example.invalid",
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "bprsa.dps1", "temporary": false}],
+      "realmRoles": ["dps"],
+      "attributes": {"tenant": ["bprsa"], "branch": ["001"]}
+    },
+    {
       "username": "bprsb.hq1",
       "enabled": true,
       "firstName": "Dev HQ Satu",
@@ -309,6 +320,17 @@
       "credentials": [{"type": "password", "value": "bprsb.spv1", "temporary": false}],
       "realmRoles": ["supervisor"],
       "attributes": {"tenant": ["bprsb"], "branch": ["002"]}
+    },
+    {
+      "username": "bprsb.dps1",
+      "enabled": true,
+      "firstName": "Dev DPS",
+      "lastName": "B",
+      "email": "bprsb.dps1@example.invalid",
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "bprsb.dps1", "temporary": false}],
+      "realmRoles": ["dps"],
+      "attributes": {"tenant": ["bprsb"], "branch": ["001"]}
     },
     {
       "username": "platform.op1",

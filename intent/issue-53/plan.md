@@ -151,3 +151,14 @@ Backend tests are in `backend/src/test/java/id/cbs/syariah/deposit/` unless anot
 | R28 | `TabunganProperties` (jqwik) and `TabunganEodScenarioTests`, with the browser run reported in the PR |
 | C1, C2, C5 | C1: the scope of this plan. C2: R3's tests. C5: R22's tests, and storage and console stay free of it by `test/setup.ts` |
 | Module boundaries | `ModularityTests`, and `SystemAccessTests` unchanged |
+
+## Built differently
+
+- **The database also compares each balance with the movements.** By the time a transaction commits, an account's balance must be that after its last movement, whoever writes it. A balance changed by hand is therefore refused at once, so the test of R18 makes EOD fail with a journal that no account knows of instead.
+- A movement may not be dated before the one before it, which the database checks too.
+- `DpsApprovals.record` takes the Approval Request's id inside `NewDpsApproval` and not the request itself, so `shariagovernance` does not depend on `approval`.
+- There are no classes `ProductHandler` and `OpeningHandler`. `Products.activate` and `AccountOpening.open` apply the change, and `TabunganApprovalHandler` registers them for each `TabunganKind`, as `customer` does.
+- A field that a product does not have, such as a rate, is refused under the name `other`.
+- R16 is proven in `CashMovementIntegrationTests` and not in `eod`, because it needs an account.
+- The test product `PRODUK_UJI` is added by `LedgerTestData.testProduct`, only for the tests that need it.
+- The code was written in fewer, larger commits than the steps above, with most tests after the code they cover.

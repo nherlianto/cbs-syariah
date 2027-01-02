@@ -27,9 +27,11 @@ Dev logins (password = username). Two tenants, `bprsa` and `bprsb`, each with br
 | `bprsa.hq1`, `bprsa.hq2` | bprsa | 001 | hq |
 | `bprsa.teller1` | bprsa | 002 | teller |
 | `bprsa.spv1` | bprsa | 002 | supervisor |
+| `bprsa.dps1` | bprsa | 001 | dps |
 | `bprsb.hq1`, `bprsb.hq2` | bprsb | 001 | hq |
 | `bprsb.teller1` | bprsb | 002 | teller |
 | `bprsb.spv1` | bprsb | 002 | supervisor |
+| `bprsb.dps1` | bprsb | 001 | dps |
 | `platform.op1` | none | none | platform_operator (only `/api/platform/**`) |
 
 The Postgres role `cbs_app` (the backend's login) is created by `infra/postgres/init` only when the volume is new. Upgrading from a pre-tenancy dev database means resetting it: `docker compose -f infra/docker-compose.yml down -v`, then `up -d`. V4 stops with an error rather than delete staff or added branches, so an un-reset database fails to migrate.
@@ -50,7 +52,7 @@ intent/    one folder per issue: intent.md, spec.md, plan.md
 scripts/   factory.sh, which runs the stages with headless Claude Code
 ```
 
-Everything staff read on a screen is in Bahasa Indonesia; code, API and comments are in English. Screens choose their text by the `code` of a problem detail and never show the server's own. Customer data never goes to the browser's address (a CIF number may), history, storage or console; `frontend/src/test/setup.ts` checks storage and console in every test.
+Everything staff read on a screen is in Bahasa Indonesia; code, API and comments are in English. Screens choose their text by the `code` of a problem detail and never show the server's own. Customer data never goes to the browser's address (a CIF number or an account number may), history, storage or console; `frontend/src/test/setup.ts` checks storage and console in every test.
 
 Modules call each other only through a module's public API or application events, and each module owns its own tables. `ModularityTests` enforces this. `shared` is the only module every other module may depend on, and it holds value types only.
 
@@ -59,6 +61,8 @@ Staff log in to Keycloak from the back office (authorization code + PKCE); the b
 The `security` module's transaction manager runs `SET LOCAL app.tenant_id` at the start of every transaction, from the `StaffUser`'s tenant or the enclosing `TenantScope`, so all data access must run inside a transaction (`@Transactional`); a statement outside one, or a transaction with neither, sees no tenant rows. Work with no login (EOD steps, scheduled jobs, event listeners on another thread) enters `TenantScope.callInTenant(tenantId, ...)` before its transaction starts; an event for another thread carries the tenant id its publisher got from `CurrentTenant.require()`. New tenant tables take `tenant_id ... default current_tenant_id()`, put it first in every primary and unique key, and enable and force row-level security with the `tenant_isolation` policy (see `V4__tenancy.sql`). The backend connects as `cbs_app`, or as a login granted membership in it (`grant cbs_app to <login>`), which owns no tables; Flyway migrates as the owner (`spring.flyway.user`). `DatabaseRoleCheck` refuses to start on any other login. Integration tests register `TestDatabase.SHARED`, which sets up the same two roles, and use `TestStaff` to act as a tenant's staff member. Realm changes in `infra/keycloak/cbs-realm.json` apply only on a fresh import: `docker compose -f infra/docker-compose.yml up -d --force-recreate keycloak`.
 
 A sensitive action goes through the `approval` module (ADR 0011): the owning module checks it, calls `Approvals.request(...)` in its transaction, and registers an `ApprovalHandler` for the kind, which applies the change when a checker approves. `staff` is the example to follow. When the record belongs to a branch, pass that branch in the request (`NewApprovalRequest.branchCode`), so that other branches never see it; `customer` is the example.
+
+A product version goes live through an approval that only the DPS role checks. Its handler calls `DpsApprovals.record(...)` (`shariagovernance`) in the same transaction and stores the id it gets on the version, which the database requires. `deposit` is the example: `Products.activate`. Cash in and out of a tabungan goes only through `TabunganCash`, for the teller module; the caller checks role, limits and over-limit approval.
 
 EOD (ADR 0006) starts with `POST /api/eod/runs` and an approval; each run is a Spring Batch job whose steps are in `EodSteps`. A step runs in one transaction that first checks that its run is still the one at work, can be repeated, and fails only with an `EodStepFailedException` code, because Batch's tables (schema `batch`, managed by Flyway) have no tenant and must never hold a tenant's data. Work that acts as EOD enters `TenantScope.runAsSystem(tenantId, SystemActor.EOD, ...)`; `SystemAccessTests` lists who may. A product module that keeps a subledger provides a `SubledgerTotals` bean and its tenants' `control_account` rows, or EOD fails on the difference. It also provides a `SubledgerReversal` bean with the product's name, which undoes its part when a journal is reversed, or the application does not start; so does any other module that keeps records beside the journals.
 

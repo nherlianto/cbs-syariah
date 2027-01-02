@@ -81,7 +81,7 @@ class DevSeedTests {
     }
 
     @Test
-    void eachTenantHasItsHqTellerAndSupervisorLogins() throws IOException {
+    void eachTenantHasItsHqTellerSupervisorAndDpsLogins() throws IOException {
         var logins = realmLogins();
         for (var tenant : TENANTS) {
             assertThat(logins).filteredOn(l -> tenant.equals(l.tenant()))
@@ -90,7 +90,8 @@ class DevSeedTests {
                             org.assertj.core.groups.Tuple.tuple(tenant + ".hq1", Set.of("hq")),
                             org.assertj.core.groups.Tuple.tuple(tenant + ".hq2", Set.of("hq")),
                             org.assertj.core.groups.Tuple.tuple(tenant + ".teller1", Set.of("teller")),
-                            org.assertj.core.groups.Tuple.tuple(tenant + ".spv1", Set.of("supervisor")));
+                            org.assertj.core.groups.Tuple.tuple(tenant + ".spv1", Set.of("supervisor")),
+                            org.assertj.core.groups.Tuple.tuple(tenant + ".dps1", Set.of("dps")));
         }
     }
 
@@ -159,6 +160,18 @@ class DevSeedTests {
         }
     }
 
+    /** Issue #53: each dev tenant can open accounts at once. The DPS approval behind its product says that it is none. */
+    @Test
+    void eachTenantHasOneSyntheticTabunganProduct() throws IOException {
+        for (var tenant : TENANTS) {
+            var product = DATABASE.owner().fetchSingle("select p.product_code, p.version, a.opinion_number, a.approval_request_id"
+                    + " from tabungan_product_version p join dps_approval a on a.tenant_id = p.tenant_id and a.id = p.dps_approval_id"
+                    + " where p.tenant_id = ?", tenant);
+            assertThat(product.intoList()).as(tenant).containsExactly("WADIAH", 1, "CONTOH, BUKAN OPINI DPS", 0L);
+        }
+        assertThat(Files.readString(Path.of("src/main/resources/db/dev/R__dev_seed_tabungan.sql"))).startsWith("-- SYNTHETIC, NOT FOR PRODUCTION.");
+    }
+
     /** The synthetic ledger is dev and test data only: marked as such and outside the production migrations. */
     @Test
     void theSyntheticLedgerIsMarkedNotForProductionAndOnlyInTheDevSeed() throws IOException {
@@ -185,7 +198,7 @@ class DevSeedTests {
             assertThat(seeded).as("%s seeded business date", tenant).isNotNull();
             assertThat(callAs(hq, businessDates::today)).as("%s business date", tenant).isEqualTo(seeded);
             int ownStaff = callAs(hq, () -> tx.execute(s -> dsl.fetchCount(org.jooq.impl.DSL.table("staff_member"))));
-            assertThat(ownStaff).as("%s sees only its own four staff", tenant).isEqualTo(4);
+            assertThat(ownStaff).as("%s sees only its own five staff", tenant).isEqualTo(5);
             for (var login : realmLogins().stream().filter(l -> tenant.equals(l.tenant())).toList()) {
                 assertThat(callAs(hq, () -> branches.exists(login.branch()))).as("%s branch %s", tenant, login.branch()).isTrue();
             }
