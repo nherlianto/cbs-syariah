@@ -1,5 +1,5 @@
 import { formatAmount, formatDate } from '../format.ts'
-import { flatten, NOTHING, rawText, type Line, type Values } from '../values.ts'
+import { differencesOf, flatten, NOTHING, rawText, type Difference, type Section, type Values } from '../values.ts'
 
 export const GENDERS = { MALE: 'Laki-laki', FEMALE: 'Perempuan' }
 export const MARITAL_STATUSES = { SINGLE: 'Belum kawin', MARRIED: 'Kawin', DIVORCED: 'Cerai hidup', WIDOWED: 'Cerai mati' }
@@ -24,6 +24,9 @@ export const PEP_STATUSES = {
   FAMILY_OR_ASSOCIATE: 'Keluarga atau pihak terkait PEP',
 }
 export const RISK_LEVELS = { LOW: 'Rendah', MEDIUM: 'Menengah', HIGH: 'Tinggi' }
+
+/** Choices as a list to choose from. */
+export const options = (choices: Record<string, string>) => Object.entries(choices).map(([value, label]) => ({ value, label }))
 
 const ADDRESS = {
   street: 'Alamat',
@@ -108,7 +111,7 @@ function textOf(path: string, value: unknown): string {
  * A customer's values by section, as staff read them. A value without a label is shown under its own
  * name rather than left out, except those in `elsewhere`.
  */
-export function describeCustomer(values: Values, elsewhere: string[] = []): { title: string; lines: Line[] }[] {
+export function describeCustomer(values: Values, elsewhere: string[] = []): Section[] {
   const flat = flatten(values)
   // A missing group comes as one empty value.
   for (const group of ['address', 'currentAddress', 'employer']) if (!flat.get(group)) flat.delete(group)
@@ -129,19 +132,6 @@ export function describeCustomer(values: Values, elsewhere: string[] = []): { ti
   return sections
 }
 
-export type Difference = { path: string; label: string; before: string; after: string }
-
 /** The fields that staff would read differently. */
-export function differences(before: Values, after: Values): Difference[] {
-  const old = new Map(describeCustomer(before).flatMap((s) => s.lines.map((line) => [line.path, line.text])))
-  return describeCustomer(after).flatMap((section) =>
-    section.lines
-      .filter((line) => line.text !== (old.get(line.path) ?? NOTHING))
-      .map((line) => ({
-        path: line.path,
-        label: line.path.startsWith('currentAddress.') ? `${line.label} (tinggal sekarang)` : line.label,
-        before: old.get(line.path) ?? NOTHING,
-        after: line.text,
-      })),
-  )
-}
+export const differences = (before: Values, after: Values): Difference[] =>
+  differencesOf(describeCustomer(before), describeCustomer(after), { 'currentAddress.': '(tinggal sekarang)' })

@@ -7,6 +7,7 @@ import { useSession } from './auth/session.ts'
 import { mayMakeCustomers, mayReadCustomers, roleLabel, useStaff, type Staff } from './auth/useStaff.ts'
 import { ChangePage } from './customer/ChangePage.tsx'
 import { CustomerPage } from './customer/CustomerPage.tsx'
+import { RegisterEntityPage } from './customer/entity/RegisterEntityPage.tsx'
 import { RegisterPage } from './customer/RegisterPage.tsx'
 import { SearchPage } from './customer/SearchPage.tsx'
 import { SearchProvider } from './customer/SearchState.tsx'
@@ -17,6 +18,7 @@ type Screen = { path: string; menu?: string; allowed: (staff: Staff) => boolean;
 const SCREENS: Screen[] = [
   { path: '/customers', menu: 'Cari nasabah', allowed: mayReadCustomers, element: <SearchPage /> },
   { path: '/customers/new', menu: 'Daftarkan nasabah', allowed: mayMakeCustomers, element: <RegisterPage /> },
+  { path: '/customers/entities/new', menu: 'Daftarkan badan usaha', allowed: mayMakeCustomers, element: <RegisterEntityPage /> },
   { path: '/customers/:cifNumber', allowed: mayReadCustomers, element: <CustomerPage /> },
   { path: '/customers/:cifNumber/edit', allowed: mayMakeCustomers, element: <ChangePage /> },
   { path: '/approvals', menu: 'Persetujuan', allowed: () => true, element: <ApprovalsPage /> },

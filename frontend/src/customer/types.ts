@@ -1,3 +1,5 @@
+import type { EntityData } from './entity/types.ts'
+
 export type Address = {
   street: string
   kelurahan: string
@@ -40,14 +42,22 @@ export type CustomerData = {
   riskReason: string
 }
 
-export type Customer = { cifNumber: string; homeBranchCode: string; customer: CustomerData }
+export type Customer = { customerType: 'INDIVIDUAL'; cifNumber: string; homeBranchCode: string; customer: CustomerData }
+export type Entity = { customerType: 'ENTITY'; cifNumber: string; homeBranchCode: string; entity: EntityData }
+/** The record of either type. */
+export type Cif = Customer | Entity
 
 export type CustomerRow = {
   cifNumber: string
+  customerType: 'INDIVIDUAL' | 'ENTITY'
+  /** The name of an entity stands here too, without its legal form. */
   fullName: string
-  birthDate: string
-  /** Masked, all but the last 4 digits. */
-  nik: string
+  /** Only an individual has these two. The NIK is masked, all but the last 4 digits. */
+  birthDate: string | null
+  nik: string | null
+  /** Only an entity has these two. The NPWP is masked as the NIK is. */
+  legalForm: string | null
+  npwp: string | null
   homeBranchCode: string
   riskLevel: RiskLevel
 }

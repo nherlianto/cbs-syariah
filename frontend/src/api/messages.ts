@@ -7,8 +7,9 @@ const BY_CODE: Record<string, string> = {
   RECORD_CHANGED: 'Data telah berubah sejak permintaan ini dibuat, sehingga tidak dapat disetujui. Tolak permintaan ini agar dapat dibuat ulang.',
   NO_LONGER_VALID: 'Data yang diminta sudah tidak memenuhi syarat, sehingga tidak dapat disetujui. Tolak permintaan ini.',
   NIK_TAKEN: 'NIK ini sudah dimiliki nasabah lain, sehingga permintaan tidak dapat disetujui. Tolak permintaan ini.',
+  NPWP_TAKEN: 'NPWP ini sudah dimiliki nasabah lain, sehingga permintaan tidak dapat disetujui. Tolak permintaan ini.',
   POSSIBLE_DUPLICATE:
-    'Sejak permintaan ini dibuat, muncul nasabah lain yang mungkin orang yang sama. Tolak permintaan ini agar pembuatnya dapat memeriksa.',
+    'Sejak permintaan ini dibuat, muncul nasabah lain yang mungkin orang yang sama atau badan usaha yang sama. Tolak permintaan ini agar pembuatnya dapat memeriksa.',
   USERNAME_TAKEN: 'Nama pengguna ini sudah dipakai, sehingga permintaan tidak dapat disetujui. Tolak permintaan ini.',
   EMAIL_TAKEN: 'Email ini sudah dipakai staf lain, sehingga permintaan tidak dapat disetujui. Tolak permintaan ini.',
   OTHER_SYSTEM_FAILED:

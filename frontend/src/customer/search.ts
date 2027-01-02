@@ -2,10 +2,10 @@ import { createContext, useContext } from 'react'
 import type { CustomerRow, Page } from './types.ts'
 
 /** What is looked for, as it is sent. */
-export type Criteria = { cifNumber?: string; nik?: string; name?: string; birthDate?: string }
+export type Criteria = { cifNumber?: string; nik?: string; npwp?: string; name?: string; birthDate?: string }
 
 /** As typed. */
-export type SearchForm = { cifNumber?: string; nik?: string; name?: string; birthDate?: string }
+export type SearchForm = { cifNumber?: string; nik?: string; npwp?: string; name?: string; birthDate?: string }
 
 export type LastSearch = { typed: SearchForm; criteria: Criteria; result: Page<CustomerRow> }
 

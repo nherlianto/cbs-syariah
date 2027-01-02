@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 import { open } from '../test/app.tsx'
-import { approval, customer, page, person, staff } from '../test/data.ts'
+import { approval, commissioner, company, customer, director, entityApproval, owner, page, person, staff } from '../test/data.ts'
 import { choose, shows } from '../test/fields.ts'
 import type { Approval } from './kinds.ts'
 
@@ -31,6 +31,8 @@ const customerUpdate = (changes: Partial<ReturnType<typeof person>> = { occupati
     before: { ...before, ...old },
     after: { ...before, ...changes, nikFitsBirthDateAndGender: true, differentFrom: [] },
   })
+const entityUpdate = (changes: Parameters<typeof company>[0], old: typeof changes = {}) =>
+  entityApproval(changes, { kind: 'CUSTOMER_ENTITY_UPDATE', subjectId: '0000000001', before: { homeBranchCode: '002', ...company(old) } })
 const unknown = approval({ id: 44, kind: 'JURNAL_BALIK', subjectType: 'JOURNAL', subjectId: 'J1', after: { alasan: 'salah', rinci: { nilai: 5 } } })
 
 describe('the lists', () => {
@@ -198,10 +200,14 @@ describe.each([
   ['CUSTOMER_CREATE_HIGH_RISK', 'Pendaftaran nasabah risiko tinggi', true],
   ['CUSTOMER_UPDATE', 'Perubahan data nasabah', false],
   ['CUSTOMER_UPDATE_HIGH_RISK', 'Perubahan data nasabah risiko tinggi', false],
+  ['CUSTOMER_ENTITY_CREATE', 'Pendaftaran badan usaha', true],
+  ['CUSTOMER_ENTITY_CREATE_HIGH_RISK', 'Pendaftaran badan usaha risiko tinggi', true],
+  ['CUSTOMER_ENTITY_UPDATE', 'Perubahan data badan usaha', false],
+  ['CUSTOMER_ENTITY_UPDATE_HIGH_RISK', 'Perubahan data badan usaha risiko tinggi', false],
   ['STAFF_MEMBER_CREATE', 'Penambahan staf', false],
   ['STAFF_MEMBER_UPDATE', 'Perubahan data staf', false],
 ])('the kind %s', (kind, label, registration) => {
-  const source = kind.startsWith('STAFF') ? staffUpdate : customerUpdate()
+  const source = kind.startsWith('STAFF') ? staffUpdate : kind.startsWith('CUSTOMER_ENTITY') ? entityUpdate({ phone: '0210000009' }) : customerUpdate()
   const request = (changes = {}) => ({ ...source, id: 41, kind, before: kind.includes('UPDATE') ? source.before : null, ...changes })
 
   test('has its own name and can be decided', async () => {
@@ -215,6 +221,100 @@ describe.each([
     await inbox('TELLER', [request({ maker: 'ujia.saya', status: 'REJECTED' })])
     await openRequest()
     expect(offered()).toEqual(registration ? ['Perbaiki dan kirim ulang'] : [])
+  })
+})
+
+describe('a request about an entity', () => {
+  const alerts = () => screen.queryAllByRole('alert').map((alert) => alert.textContent)
+
+  test('is listed by name, without its NPWP', async () => {
+    await inbox('HQ', [entityApproval(), { ...entityUpdate({ name: 'Nama Baru' }), id: 42 }])
+    await screen.findByText('Pendaftaran badan usaha')
+    const rows = screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').map((c) => c.textContent))
+    expect(rows.map((cells) => cells[1])).toEqual(['Usaha Uji', 'Usaha Uji (CIF 0000000001)'])
+    expect(document.body).not.toHaveTextContent('0000000000000001')
+  })
+
+  test('shows every value and every person, and warns of nothing when nothing is due', async () => {
+    await inbox('HQ', [entityApproval()])
+    await openRequest()
+    const shown = document.querySelector('main')!.textContent
+    for (const text of [
+      '0000000000000001', 'AHU-UJI-1', 'Nomor IZIN-2, tanggal 2 Februari 2012', 'Induk Uji, NPWP 0000000000000009, 24,50%',
+      'Direktur Uji (pengurus, wakil, pemilik manfaat)', 'KUASA-1', 'Rp120.000.000,50', 'Komisaris Uji (pengurus)',
+    ]) {
+      expect(shown).toContain(text)
+    }
+    for (const raw of ['entityOwnersAbove25', 'differentFrom']) expect(shown).not.toContain(raw)
+    expect(alerts()).toEqual([])
+    expect(offered()).toEqual(['Setujui', 'Tolak'])
+  })
+
+  const byPosition = director({ beneficialOwner: { ...director().beneficialOwner!, basis: 'POSITION' } })
+  test.each<[string, Approval, RegExp]>([
+    ['a high risk', entityApproval({ riskLevel: 'HIGH' }), /^Tingkat risiko nasabah ini tinggi\.$/],
+    ['a risk that was high', { ...entityUpdate({}, { riskLevel: 'HIGH' }), id: 41 }, /tinggi sebelum perubahan ini/],
+    ['a PEP', entityApproval({ people: [director(), commissioner({ pepStatus: 'PEP' })] }), /^Ada PEP.*Komisaris Uji\. /],
+    ['someone close to a PEP', entityApproval({ people: [director({ pepStatus: 'FAMILY_OR_ASSOCIATE' }), commissioner()] }), /^Ada PEP.*pihak terkait PEPDirektur Uji\. /],
+    ['an entity that owns much', entityApproval({}, { after: { ...entityApproval().after, entityOwnersAbove25: ['Induk Uji'] } }), /lebih dari 25%Induk Uji\. /],
+    ['a beneficial owner by position', entityApproval({ people: [byPosition] }), /berdasarkan jabatanDirektur Uji\. /],
+    ['possible duplicates', entityApproval({}, { after: { ...entityApproval().after, differentFrom: ['0000000005'] } }), /^Mungkin badan usaha yang sama.*badan usaha yang berbeda dari CIF 0000000005\.$/],
+  ])('warns of %s, and of nothing else', async (_, request, text) => {
+    await inbox('HQ', [request])
+    await openRequest()
+    expect(alerts()).toHaveLength(1)
+    expect(alerts()[0]).toMatch(text)
+  })
+
+  test('marks who was added, removed and changed', async () => {
+    const kept = commissioner({ nik: '0001010203857004', fullName: 'Tetap Uji' })
+    const before = [director(), commissioner(), kept]
+    const after = [director({ management: { position: 'Direktur' } }), kept, commissioner({ nik: '0001010203857003', fullName: 'Orang Baru' })]
+    await inbox('HQ', [
+      entityUpdate({ people: after, owners: [owner('Direktur Uji', '0001010203857001', '100.00')] }, { people: before }),
+    ])
+    await openRequest()
+    const table = (title: string | RegExp) => screen.getByText(title, { selector: 'strong' }).closest<HTMLElement>('.ant-table-wrapper')!
+    const changed = (title: string | RegExp) =>
+      within(table(title))
+        .getAllByRole('row')
+        .map((r) => within(r).queryAllByRole('cell').map((c) => c.textContent))
+        .filter((cells) => cells[3] === 'Berubah')
+        .map((cells) => cells.slice(0, 3))
+
+    expect(table(/^Direktur Uji/)).toHaveTextContent('Orang ini berubah')
+    expect(changed(/^Direktur Uji/)).toEqual([['Jabatan', 'Direktur Utama', 'Direktur']])
+    expect(table(/^Tetap Uji/)).not.toHaveTextContent(/Orang (ini berubah|ditambahkan|dihapus)/)
+    expect(changed(/^Tetap Uji/)).toEqual([])
+    expect(table(/^Orang Baru/)).toHaveTextContent('Orang ditambahkan')
+    expect(changed(/^Orang Baru/)).toContainEqual(['NIK', '—', '0001010203857003'])
+    expect(table(/^Komisaris Uji/)).toHaveTextContent('Orang dihapus')
+    expect(changed(/^Komisaris Uji/)).toContainEqual(['NIK', '0001010203857002', '—'])
+    expect(changed('Pemilik')).toEqual([
+      ['Orang', 'Direktur Uji, NIK 0001010203857001, 60,00%', 'Direktur Uji, NIK 0001010203857001, 100,00%'],
+      ['Orang', 'Komisaris Uji, NIK 0001010203857002, 15,50%', '—'],
+      ['Badan usaha', 'Induk Uji, NPWP 0000000000000009, 24,50%', '—'],
+    ])
+  })
+
+  test('owners that are there only before are shown when the legal form has none any more', async () => {
+    await inbox('HQ', [entityUpdate({ legalForm: 'KOPERASI', owners: [] })])
+    await openRequest()
+    expect(screen.getByText('Direktur Uji, NIK 0001010203857001, 60,00%')).toBeVisible()
+  })
+
+  test('that was rejected is corrected in the form for entities', async () => {
+    const REGISTER = 'POST /api/customers/entities'
+    const api = await inbox('TELLER', [entityApproval({}, { maker: 'ujia.saya', status: 'REJECTED', reason: 'Akta salah' })], {
+      [REGISTER]: { status: 202, body: { approvalRequestId: 90 } },
+    })
+    await openRequest()
+    await press('Perbaiki dan kirim ulang')
+    expect(await screen.findByLabelText('Nama badan usaha')).toHaveValue('Usaha Uji')
+    expect(screen.getByText('Alasan penolakan: Akta salah')).toBeVisible()
+    await press('Kirim untuk disetujui')
+    await shows(/Permintaan nomor 90/)
+    expect(api.to(REGISTER)[0].body).toEqual({ entity: company(), differentFrom: [] })
   })
 })
 
@@ -358,6 +458,7 @@ describe('deciding', () => {
     [409, 'RECORD_CHANGED', /telah berubah sejak/],
     [409, 'NO_LONGER_VALID', /tidak memenuhi syarat/],
     [409, 'NIK_TAKEN', /NIK ini sudah dimiliki/],
+    [409, 'NPWP_TAKEN', /NPWP ini sudah dimiliki/],
     [409, 'POSSIBLE_DUPLICATE', /mungkin orang yang sama/],
     [409, 'USERNAME_TAKEN', /Nama pengguna ini sudah dipakai/],
     [409, 'EMAIL_TAKEN', /Email ini sudah dipakai/],

@@ -1,5 +1,6 @@
 import { describeCustomer } from '../customer/labels.ts'
-import { flatten, rawText, type Line, type Values } from '../values.ts'
+import { describeEntity } from '../customer/entity/labels.ts'
+import { flatten, rawText, type Section, type Values } from '../values.ts'
 
 export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED'
 
@@ -8,7 +9,7 @@ export type Approval = {
   id: number
   kind: string
   subjectType: string
-  /** For a registration this is the customer's NIK, so it is not shown as such. */
+  /** For a registration this is the customer's NIK or NPWP, so it is not shown as such. */
   subjectId: string
   maker: string
   before: Values | null
@@ -39,12 +40,20 @@ export const STATUS_COLORS: Record<ApprovalStatus, string> = {
   EXPIRED: 'default',
 }
 
-type Sections = { title: string; lines: Line[] }[]
-type Kind = { label: string; describe: (values: Values) => Sections; isRegistration?: boolean }
+type Kind = {
+  label: string
+  describe: (values: Values) => Section[]
+  isRegistration?: boolean
+  /** The values are an entity's, and not a person's. */
+  isEntity?: boolean
+}
 
 /** Shown as warnings above the values, in words. */
 const CUSTOMER_WARNINGS = ['nikFitsBirthDateAndGender', 'differentFrom']
 const describeRequestedCustomer = (values: Values) => describeCustomer(values, CUSTOMER_WARNINGS)
+
+const describeRequestedEntity = (values: Values) => describeEntity(values, ['entityOwnersAbove25', 'differentFrom'])
+const entityKind = { describe: describeRequestedEntity, isEntity: true }
 
 const STAFF_LABELS: Record<string, string> = {
   id: 'Nomor staf',
@@ -54,7 +63,7 @@ const STAFF_LABELS: Record<string, string> = {
   branchCode: 'Kantor cabang',
   status: 'Status',
 }
-const describeStaff = (values: Values): Sections => [
+const describeStaff = (values: Values): Section[] => [
   {
     title: 'Staf',
     lines: [...flatten(values)].map(([path, value]) => ({
@@ -70,6 +79,10 @@ const KINDS: Record<string, Kind> = {
   CUSTOMER_CREATE_HIGH_RISK: { label: 'Pendaftaran nasabah risiko tinggi', describe: describeRequestedCustomer, isRegistration: true },
   CUSTOMER_UPDATE: { label: 'Perubahan data nasabah', describe: describeRequestedCustomer },
   CUSTOMER_UPDATE_HIGH_RISK: { label: 'Perubahan data nasabah risiko tinggi', describe: describeRequestedCustomer },
+  CUSTOMER_ENTITY_CREATE: { ...entityKind, label: 'Pendaftaran badan usaha', isRegistration: true },
+  CUSTOMER_ENTITY_CREATE_HIGH_RISK: { ...entityKind, label: 'Pendaftaran badan usaha risiko tinggi', isRegistration: true },
+  CUSTOMER_ENTITY_UPDATE: { ...entityKind, label: 'Perubahan data badan usaha' },
+  CUSTOMER_ENTITY_UPDATE_HIGH_RISK: { ...entityKind, label: 'Perubahan data badan usaha risiko tinggi' },
   STAFF_MEMBER_CREATE: { label: 'Penambahan staf', describe: describeStaff },
   STAFF_MEMBER_UPDATE: { label: 'Perubahan data staf', describe: describeStaff },
 }
@@ -77,13 +90,15 @@ const KINDS: Record<string, Kind> = {
 /** Undefined for a kind that these screens do not know yet: it can be read, and not decided. */
 export const kindOf = (approval: Approval): Kind | undefined => KINDS[approval.kind]
 
-export const describeUnknown = (values: Values): Sections => [
+export const describeUnknown = (values: Values): Section[] => [
   { title: 'Data', lines: [...flatten(values)].map(([path, value]) => ({ path, label: path, text: rawText(value) })) },
 ]
 
-/** Whose record it is, without ever giving a NIK. */
+/** Whose record it is, without ever giving a NIK or NPWP. */
 export function subjectOf(approval: Approval): string {
-  const name = (approval.before ?? approval.after).fullName
-  if (!kindOf(approval) || typeof name !== 'string') return '—'
+  const kind = kindOf(approval)
+  const values = approval.before ?? approval.after
+  const name = kind?.isEntity ? values.name : values.fullName
+  if (!kind || typeof name !== 'string') return '—'
   return approval.subjectType === 'CUSTOMER' && approval.before ? `${name} (CIF ${approval.subjectId})` : name
 }

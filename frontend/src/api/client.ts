@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { useAuth } from 'react-oidc-context'
 import { useSession } from '../auth/session.ts'
 
-/** An existing customer who is, or may be, the same person: all the API says about them. */
+/** An existing customer who is, or may be, the same one: all the API says about them. */
 export type CustomerMatch = { cifNumber: string; homeBranchCode: string }
 
 /** What the backend adds to a refusal. The English text in it is for developers and is never shown. */

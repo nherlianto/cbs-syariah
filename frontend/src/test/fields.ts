@@ -9,8 +9,8 @@ export function fill(label: string, text: string, within_: HTMLElement = documen
   fireEvent.blur(input)
 }
 
-export async function choose(label: string, option: string) {
-  await userEvent.click(screen.getByRole('combobox', { name: label }))
+export async function choose(label: string, option: string, within_: HTMLElement = document.body) {
+  await userEvent.click(within(within_).getByRole('combobox', { name: label }))
   // Lists that were opened earlier stay in the page, hidden.
   const item = await waitFor(() => {
     const found = document.querySelector(`.ant-select-dropdown:not(.ant-select-dropdown-hidden) [title="${option}"]`)
@@ -59,3 +59,54 @@ export const send = () => userEvent.click(screen.getByRole('button', { name: 'Ki
 /** Waits for a text until it can be seen: Ant Design fades messages in. */
 export const shows = (text: string | RegExp, container: HTMLElement = document.body) =>
   waitFor(() => expect(within(container).getByText(text)).toBeVisible())
+
+/** One licence or one other owner in the form of an entity. */
+export const item = (name: string) => screen.getByRole('group', { name })
+
+/** The roles are ticked by these names. */
+export const tick = (name: string, container: HTMLElement) => userEvent.click(within(container).getByRole('checkbox', { name }))
+
+/** Fills in what is required of a PT with one person, who owns all of it and has all three roles. */
+export async function fillRequiredEntity() {
+  await choose('Bentuk badan usaha', 'PT')
+  fill('Nama badan usaha', '  Usaha   Uji ')
+  fill('NPWP', '0000000000000001')
+  fill('Nomor pengesahan Kementerian Hukum', 'AHU-UJI-1')
+  fill('Tempat pendirian', 'Kota Pendirian')
+  fill('Tanggal pendirian', '04/05/2010')
+  fill('Nomor akta pendirian', 'AKTA-12')
+  fill('Tanggal akta pendirian', '03/05/2010')
+  await choose('Jenis izin', 'NIB')
+  fill('Nomor izin', 'NIB-1')
+  fill('Tanggal izin', '01/01/2011')
+  fill('Bidang usaha', 'Perdagangan')
+  fill('Uraian kegiatan usaha', 'Menjual bahan pokok')
+  fillAddress('Alamat terdaftar', 'Jalan Usaha 1')
+  fill('Nomor telepon', '0210000000')
+  await choose('Sumber dana', 'Pendapatan usaha', section('Hubungan dengan bank'))
+  await choose('Tujuan hubungan usaha', 'Menabung')
+
+  const person = section('Orang 1')
+  fill('Nama lengkap', 'Direktur Uji', person)
+  fill('NIK', '0001010203857001', person)
+  fill('Tanggal lahir', '02/03/1985', person)
+  await choose('Status PEP', 'Bukan PEP', person)
+  fill('Persentase kepemilikan', '100', person)
+  for (const role of ['Pengurus', 'Wakil yang bertindak ke bank', 'Pemilik manfaat']) await tick(role, person)
+  fill('Jabatan', 'Direktur Utama', person)
+  await choose('Dasar kewenangan', 'Jabatan', person)
+  fill('Nomor HP', '080000000002', person)
+  await choose('Dasar sebagai pemilik manfaat', 'Kepemilikan', person)
+  await choose('Tingkat risiko', 'Rendah', person)
+  fill('Tempat lahir', 'Tempat Lahir Uji', person)
+  await choose('Jenis kelamin', 'Perempuan', person)
+  await choose('Status perkawinan', 'Cerai mati', person)
+  fill('Pekerjaan', 'Pengusaha', person)
+  fill('Penghasilan rata-rata per tahun', '120000000,5', person)
+  await choose('Sumber dana', 'Usaha', person)
+  fillAddress('Orang 1', 'Jalan KTP Direktur 3')
+
+  fill('Tanggal pernyataan pemilik manfaat', '01/01/2020')
+  await choose('Tingkat risiko', 'Rendah', section('Pernyataan dan risiko'))
+  fill('Alasan tingkat risiko', 'Usaha lama')
+}

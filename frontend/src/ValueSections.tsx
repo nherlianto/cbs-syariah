@@ -1,11 +1,11 @@
 import { Descriptions } from 'antd'
-import type { Line } from './values.ts'
+import type { Section } from './values.ts'
 
 /** Values to read, in groups. */
-export function ValueSections({ sections }: { sections: { title: string; lines: Line[] }[] }) {
+export function ValueSections({ sections }: { sections: Section[] }) {
   return sections.map((section) => (
     <Descriptions
-      key={section.title}
+      key={section.key ?? section.title}
       title={section.title}
       bordered
       size="small"
