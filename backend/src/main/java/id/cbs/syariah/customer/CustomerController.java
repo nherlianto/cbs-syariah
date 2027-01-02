@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/customers")
 class CustomerController {
 
-    private static final String MAKERS = "hasAnyRole('TELLER', 'BACKOFFICE')";
+    static final String MAKERS = "hasAnyRole('TELLER', 'BACKOFFICE')";
     private static final String READERS = "hasAnyRole('TELLER', 'BACKOFFICE', 'SUPERVISOR', 'HQ')";
 
     record ApprovalRequested(long approvalRequestId) {}
@@ -69,7 +69,7 @@ class CustomerController {
 
     @GetMapping("/{cifNumber}")
     @PreAuthorize(READERS)
-    Customer view(
+    Cif view(
             @PathVariable @Pattern(regexp = Customer.CIF_NUMBER, message = Customer.CIF_NUMBER_MESSAGE) String cifNumber,
             @AuthenticationPrincipal StaffUser staff) {
         // Thrown after the view's transaction committed, so the audit record of the attempt stays.

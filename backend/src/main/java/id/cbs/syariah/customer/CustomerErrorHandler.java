@@ -25,7 +25,7 @@ import tools.jackson.core.JacksonException;
  * and for invalid data an {@code errors} map of field to message. They name fields
  * and never repeat what was sent, because it is customer data.
  */
-@RestControllerAdvice(assignableTypes = CustomerController.class)
+@RestControllerAdvice(assignableTypes = {CustomerController.class, EntityController.class})
 class CustomerErrorHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler

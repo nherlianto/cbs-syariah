@@ -5,78 +5,83 @@ import { ApiError, useApi, type CustomerMatch } from '../api/client.ts'
 import { messageFor } from '../api/messages.ts'
 import { useStaff } from '../auth/useStaff.ts'
 import { LeaveGuard } from '../LeaveGuard.tsx'
-import { CustomerForm } from './CustomerForm.tsx'
-import { NikTaken, PossibleDuplicates } from './DuplicatePanel.tsx'
-import { toCustomer, toForm, type FormValues } from './formValues.ts'
-import { differences, type Difference } from './labels.ts'
+import type { Difference } from '../values.ts'
+import { NumberTaken, PossibleDuplicates } from './DuplicatePanel.tsx'
+import type { EditorKind } from './editorKind.ts'
 import { markRefused } from './markRefused.ts'
-import type { CustomerData } from './types.ts'
+import type { RiskLevel } from './types.ts'
 
-/** What the backend compares to find possible duplicates; changing one makes its last answer worthless. */
-const IDENTITY: (keyof FormValues)[] = ['fullName', 'birthDate', 'motherMaidenName']
-
-type Props = {
+type Props<D extends { riskLevel: RiskLevel }, F> = {
+  kind: EditorKind<D, F>
   /** Where the form is sent. */
   target: { method: 'POST' | 'PUT'; path: string }
   /** What the form starts with. */
-  initial?: CustomerData
+  initial?: D
   /** The record being changed: what will change is shown before it is sent. */
-  before?: CustomerData
+  before?: D
   sendLabel: string
   sentTitle: string
   sentActions: ReactNode
 }
 
-/** The customer form together with sending it, for a registration and for a change. */
-export function CustomerEditor({ target, initial, before, sendLabel, sentTitle, sentActions }: Props) {
+/** The form of either type of customer together with sending it, for a registration and for a change. */
+export function CustomerEditor<D extends { riskLevel: RiskLevel }, F extends object>({
+  kind,
+  target, 
+  initial,
+  before,
+  sendLabel,
+  sentTitle,
+  sentActions,
+}: Props<D, F>) {
   const api = useApi()
   const staff = useStaff()
-  const [form] = Form.useForm<FormValues>()
+  const [form] = Form.useForm<F>()
   const [unsent, setUnsent] = useState(false)
   const [sending, setSending] = useState(false)
   const inFlight = useRef(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const [nikTaken, setNikTaken] = useState<CustomerMatch[]>([])
+  const [taken, setTaken] = useState<CustomerMatch[]>([])
   const [duplicates, setDuplicates] = useState<CustomerMatch[]>([])
   const [ticked, setTicked] = useState<string[]>([])
-  const [toConfirm, setToConfirm] = useState<{ customer: CustomerData; changes: Difference[] } | null>(null)
-  const [sent, setSent] = useState<{ id: number; customer: CustomerData } | null>(null)
+  const [toConfirm, setToConfirm] = useState<{ data: D; changes: Difference[] } | null>(null)
+  const [sent, setSent] = useState<{ id: number; data: D } | null>(null)
 
   const showDuplicates = (found: CustomerMatch[]) => {
     setDuplicates(found)
     setTicked([])
   }
 
-  const changed = (values: FormValues) => {
+  const changed = (values: F) => {
     setUnsent(true)
     setProblem(null)
-    if ('nik' in values) setNikTaken([])
-    if (IDENTITY.some((field) => field in values)) showDuplicates([])
+    if (kind.number.field in values) setTaken([])
+    if (kind.identity.some((field) => field in values)) showDuplicates([])
   }
 
-  const submit = (values: FormValues) => {
-    const customer = toCustomer(values)
+  const submit = (values: F) => {
+    const data = kind.toData(values)
     if (!before) {
-      void send(customer)
+      void send(data)
       return
     }
-    const changes = differences(before, customer)
+    const changes = kind.differences(before, data)
     if (changes.length === 0) {
       setProblem('Belum ada data yang diubah.')
       showMessages()
     } else {
-      setToConfirm({ customer, changes })
+      setToConfirm({ data, changes })
     }
   }
 
-  const send = async (customer: CustomerData) => {
+  const send = async (data: D) => {
     // State alone would let a second click through before the button is disabled.
     if (inFlight.current) return
     inFlight.current = true
     setSending(true)
     setProblem(null)
     const post = (differentFrom: string[]) =>
-      api<{ approvalRequestId: number }>(target.path, { method: target.method, body: { customer, differentFrom } })
+      api<{ approvalRequestId: number }>(target.path, { method: target.method, body: { [kind.bodyKey]: data, differentFrom } })
     try {
       const answer = await post(ticked).catch((e: unknown) => {
         // Nobody is left to name: whoever was listed has changed since.
@@ -87,7 +92,7 @@ export function CustomerEditor({ target, initial, before, sendLabel, sentTitle, 
         throw e
       })
       setUnsent(false)
-      setSent({ id: answer.approvalRequestId, customer })
+      setSent({ id: answer.approvalRequestId, data })
     } catch (e) {
       refused(e)
     } finally {
@@ -101,12 +106,16 @@ export function CustomerEditor({ target, initial, before, sendLabel, sentTitle, 
   const showMessages = () => window.scrollTo({ top: 0 })
 
   const refused = (e: unknown) => {
-    if (e instanceof ApiError && e.code === 'NIK_TAKEN') {
-      setNikTaken(e.existing)
+    if (e instanceof ApiError && e.code === kind.number.takenCode) {
+      setTaken(e.existing)
     } else if (e instanceof ApiError && e.code === 'POSSIBLE_DUPLICATE') {
       showDuplicates(e.existing)
     } else if (e instanceof ApiError && e.fields.length > 0) {
-      const marked = markRefused(form, e.fields.map((field) => field.replace(/^customer\./, '')))
+      const marked = markRefused(
+        form,
+        e.fields.map((field) => (field.startsWith(`${kind.bodyKey}.`) ? field.slice(kind.bodyKey.length + 1) : field)),
+        kind.placeOf,
+      )
       setProblem(marked ? 'Beberapa isian ditolak. Periksa isian yang ditandai.' : messageFor(e))
       // The screen has moved to the first marked field.
       if (marked) return
@@ -117,7 +126,7 @@ export function CustomerEditor({ target, initial, before, sendLabel, sentTitle, 
   }
 
   if (sent) {
-    const onlyHq = sent.customer.riskLevel === 'HIGH' || before?.riskLevel === 'HIGH'
+    const onlyHq = sent.data.riskLevel === 'HIGH' || before?.riskLevel === 'HIGH'
     return (
       <Result
         status="success"
@@ -146,13 +155,13 @@ export function CustomerEditor({ target, initial, before, sendLabel, sentTitle, 
     <>
       <LeaveGuard unsent={unsent} />
       {problem && <Alert type="error" showIcon title={problem} style={{ marginBottom: 16 }} />}
-      {nikTaken.length > 0 && <NikTaken existing={nikTaken} />}
-      {duplicates.length > 0 && <PossibleDuplicates existing={duplicates} ticked={ticked} onTick={setTicked} />}
-      <CustomerForm form={form} initial={initial && toForm(initial)} onChange={changed} onSubmit={submit}>
-        <Button type="primary" htmlType="submit" size="large" loading={sending} disabled={nikTaken.length > 0 || !everyoneTicked}>
+      {taken.length > 0 && <NumberTaken label={kind.number.label} existing={taken} />}
+      {duplicates.length > 0 && <PossibleDuplicates texts={kind.duplicates} existing={duplicates} ticked={ticked} onTick={setTicked} />}
+      <kind.Form form={form} initial={initial && kind.toForm(initial)} onChange={changed} onSubmit={submit}>
+        <Button type="primary" htmlType="submit" size="large" loading={sending} disabled={taken.length > 0 || !everyoneTicked}>
           {sendLabel}
         </Button>
-      </CustomerForm>
+      </kind.Form>
       <Modal
         open={toConfirm !== null}
         title="Yang akan berubah"
@@ -160,7 +169,7 @@ export function CustomerEditor({ target, initial, before, sendLabel, sentTitle, 
         okText="Kirim untuk disetujui"
         cancelText="Kembali"
         confirmLoading={sending}
-        onOk={() => toConfirm && void send(toConfirm.customer)}
+        onOk={() => toConfirm && void send(toConfirm.data)}
         onCancel={() => setToConfirm(null)}
       >
         <Table

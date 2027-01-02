@@ -1,5 +1,6 @@
 package id.cbs.syariah.customer;
 
+import id.cbs.syariah.approval.ApprovalRequest;
 import id.cbs.syariah.audit.AuditableAction;
 import id.cbs.syariah.eod.BusinessDates;
 import id.cbs.syariah.security.CurrentTenant;
@@ -41,6 +42,11 @@ class CustomerContext {
         if (!tenant.equals(actor.tenantId())) {
             throw new IllegalStateException("Acting for tenant " + actor.tenantId() + " in a transaction of tenant " + tenant);
         }
+    }
+
+    /** Who asked for and approved a change, as the risk level history records it. */
+    JooqCustomers.Approved approved(ApprovalRequest request, StaffUser checker) {
+        return new JooqCustomers.Approved(request.id(), request.maker(), checker.username(), businessDate(), now());
     }
 
     LocalDate businessDate() {

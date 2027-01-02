@@ -4,10 +4,12 @@ import { Link, useNavigate } from 'react-router'
 import { ApiError, useApi } from '../api/client.ts'
 import { messageFor } from '../api/messages.ts'
 import { mayMakeCustomers, useStaff } from '../auth/useStaff.ts'
+import { peopleToNotice } from '../customer/entity/labels.ts'
+import type { EntityData } from '../customer/entity/types.ts'
 import { clean } from '../customer/rules.ts'
 import type { CustomerData } from '../customer/types.ts'
 import { formatDate, formatDateTime } from '../format.ts'
-import { NOTHING, type Line } from '../values.ts'
+import { compare, type ComparedLine, type ComparedSection } from '../values.ts'
 import { ValueSections } from '../ValueSections.tsx'
 import { useCorrection } from './correction.ts'
 import { describeUnknown, kindOf, STATUS_COLORS, STATUS_LABELS, subjectOf, type Approval, type ApprovalStatus } from './kinds.ts'
@@ -137,8 +139,9 @@ export function ApprovalDetail({
           <Button
             type="primary"
             onClick={() => {
-              correct({ customer: approval.after as CustomerData, requestId: approval.id, reason: approval.reason })
-              void navigate('/customers/new')
+              const values = kind.isEntity ? { entity: approval.after as EntityData } : { customer: approval.after as CustomerData }
+              correct({ ...values, requestId: approval.id, reason: approval.reason })
+              void navigate(kind.isEntity ? '/customers/entities/new' : '/customers/new')
             }}
           >
             Perbaiki dan kirim ulang
@@ -181,7 +184,11 @@ export function ApprovalDetail({
 /** What a checker should know before reading the values. */
 function Warnings({ approval }: { approval: Approval }) {
   const { before, after } = approval
-  const others = Array.isArray(after.differentFrom) ? (after.differentFrom as string[]) : []
+  const list = (value: unknown) => (Array.isArray(value) ? (value as string[]) : [])
+  const others = list(after.differentFrom)
+  const isEntity = kindOf(approval)?.isEntity === true
+  const owningEntities = isEntity ? list(after.entityOwnersAbove25) : []
+  const { pep, byPosition } = isEntity ? peopleToNotice(after) : { pep: [], byPosition: [] }
   const warnings = [
     !kindOf(approval) && {
       key: 'kind',
@@ -196,12 +203,27 @@ function Warnings({ approval }: { approval: Approval }) {
       key: 'nik',
       title: 'NIK tidak sesuai dengan tanggal lahir atau jenis kelamin. Cocokkan dengan KTP.',
     },
+    pep.length > 0 && {
+      key: 'pep',
+      title: 'Ada PEP, keluarga, atau pihak terkait PEP',
+      description: `${pep.join(', ')}. Karena itu tingkat risikonya selalu tinggi.`,
+    },
+    owningEntities.length > 0 && {
+      key: 'owners',
+      title: 'Badan usaha lain memiliki lebih dari 25%',
+      description: `${owningEntities.join(', ')}. Pastikan orang di baliknya sudah tercatat sebagai pemilik manfaat.`,
+    },
+    byPosition.length > 0 && {
+      key: 'position',
+      title: 'Pemilik manfaat hanya berdasarkan jabatan',
+      description: `${byPosition.join(', ')}. Pastikan memang tidak ada orang yang memiliki atau mengendalikan badan usaha ini.`,
+    },
     others.length > 0 && {
       key: 'others',
-      title: 'Mungkin orang yang sama dengan nasabah yang sudah ada',
+      title: isEntity ? 'Mungkin badan usaha yang sama dengan nasabah yang sudah ada' : 'Mungkin orang yang sama dengan nasabah yang sudah ada',
       description: (
         <>
-          Pembuat menyatakan bahwa ini orang yang berbeda dari CIF{' '}
+          Pembuat menyatakan bahwa ini {isEntity ? 'badan usaha' : 'orang'} yang berbeda dari CIF{' '}
           {others.map((cif, i) => (
             <span key={cif}>
               {i > 0 && ', '}
@@ -239,34 +261,33 @@ function Asked({ approval }: { approval: Approval }) {
   const after = describe(approval.after)
   if (!approval.before) return <ValueSections sections={after} />
 
-  const before = describe(approval.before)
-  const old = new Map(before.flatMap((section) => section.lines.map((line) => [line.path, line])))
-  return after.map((section) => {
-    // A value that is there only before is shown too.
-    const dropped = (before.find((s) => s.title === section.title)?.lines ?? []).filter(
-      (line) => !after.some((s) => s.lines.some((other) => other.path === line.path)),
-    )
-    const rows = [
-      ...section.lines.map((line) => ({ ...line, before: old.get(line.path)?.text ?? NOTHING })),
-      ...dropped.map((line) => ({ ...line, before: line.text, text: NOTHING })),
-    ]
-    return (
-      <Table<Line & { before: string }>
-        key={section.title}
-        title={() => <strong>{section.title}</strong>}
-        rowKey="path"
-        size="small"
-        pagination={false}
-        style={{ marginBottom: 24 }}
-        dataSource={rows}
-        onRow={(row) => ({ style: row.before !== row.text ? { background: '#fffbe6' } : undefined })}
-        columns={[
-          { title: 'Isian', dataIndex: 'label', width: 240 },
-          { title: 'Sebelum', dataIndex: 'before', width: '33%' },
-          { title: 'Sesudah', dataIndex: 'text' },
-          { title: '', width: 90, render: (_, row) => row.before !== row.text && <Tag color="gold">Berubah</Tag> },
-        ]}
-      />
-    )
-  })
+  return compare(describe(approval.before), after).map((section) => (
+    <Table<ComparedLine>
+      key={section.key}
+      title={() => (
+        <>
+          <strong>{section.title}</strong> {section.isItem && <StateTag section={section} />}
+        </>
+      )}
+      rowKey="path"
+      size="small"
+      pagination={false}
+      style={{ marginBottom: 24 }}
+      dataSource={section.lines}
+      onRow={(row) => ({ style: row.changed ? { background: '#fffbe6' } : undefined })}
+      columns={[
+        { title: 'Isian', dataIndex: 'label', width: 240 },
+        { title: 'Sebelum', dataIndex: 'before', width: '33%' },
+        { title: 'Sesudah', dataIndex: 'text' },
+        { title: '', width: 90, render: (_, row) => row.changed && <Tag color="gold">Berubah</Tag> },
+      ]}
+    />
+  ))
+}
+
+/** What happened to someone in a list of people. */
+function StateTag({ section }: { section: ComparedSection }) {
+  if (section.state === 'added') return <Tag color="green">Orang ditambahkan</Tag>
+  if (section.state === 'removed') return <Tag color="red">Orang dihapus</Tag>
+  return section.lines.some((line) => line.changed) && <Tag color="gold">Orang ini berubah</Tag>
 }

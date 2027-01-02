@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test } from 'vitest'
 import { open } from '../test/app.tsx'
-import { customer, page, row, staff } from '../test/data.ts'
+import { company, customer, entity, page, row, staff } from '../test/data.ts'
 import { fill, shows } from '../test/fields.ts'
 
 const SEARCH = 'POST /api/customers/search'
@@ -33,6 +33,7 @@ describe('searching', () => {
   test.each([
     ['Nomor CIF', '123', 'Nomor CIF terdiri dari 10 angka.'],
     ['NIK', '123', 'NIK terdiri dari 16 angka.'],
+    ['NPWP badan usaha', '123', 'NPWP terdiri dari 16 angka.'],
     ['Huruf awal nama', 'ab', 'Isi paling sedikit 3 huruf awal nama.'],
     ['Tanggal lahir', '31/02/1985', 'Isi tanggal sebagai hh/bb/tttt.'],
     ['Tanggal lahir', '02/03/1985', /Tanggal lahir saja tidak cukup/],
@@ -61,11 +62,29 @@ describe('searching', () => {
     expect(Object.fromEntries(headers.map((h, i) => [h, cells[i]]))).toEqual({
       'Nomor CIF': '0000000001',
       Nama: 'Nasabah Uji',
+      Jenis: 'Perorangan',
       'Tanggal lahir': '2 Maret 1985',
       NIK: '************0001',
+      NPWP: '—',
       Cabang: '002',
       Risiko: 'Tinggi',
     })
+  })
+
+  test('an NPWP is enough, and an entity shows its legal form and NPWP', async () => {
+    const found = row('0000000002', {
+      customerType: 'ENTITY', fullName: 'Usaha Uji', birthDate: null, nik: null, legalForm: 'PT_PERORANGAN', npwp: '************0001',
+    })
+    const api = await open('/customers', staff(['TELLER']), { [SEARCH]: { body: page([found, row('0000000001')]) } })
+    fill('NPWP badan usaha', ' 0000000000000001 ')
+    await search()
+    await screen.findByRole('link', { name: '0000000002' })
+    expect(api.to(SEARCH)[0].body).toEqual({ npwp: '0000000000000001' })
+    const rows = screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').map((c) => c.textContent))
+    expect(rows).toEqual([
+      ['0000000002', 'Usaha Uji', 'PT Perorangan', '—', '—', '************0001', '002', 'Rendah'],
+      ['0000000001', 'Nasabah Uji', 'Perorangan', '2 Maret 1985', '************0001', '—', '002', 'Rendah'],
+    ])
   })
 
   test('another page is asked for with the criteria that were searched, not those typed since', async () => {
@@ -129,6 +148,31 @@ describe('a record', () => {
     expect(screen.getByLabelText('Huruf awal nama')).toHaveValue('Nasabah')
     expect(api.to(SEARCH)).toHaveLength(1)
     expect(api.to(VIEW)).toHaveLength(1)
+  })
+
+  test('of an entity shows every value, and every person with their roles', async () => {
+    await open('/customers/0000000001', staff(['TELLER']), { [VIEW]: { body: entity() } })
+    await screen.findByRole('heading', { name: 'Usaha Uji (PT)' })
+    const shown = document.querySelector('main')!.textContent
+    for (const text of [
+      'CIF 0000000001', 'Kantor cabang asal002', '0000000000000001', 'Kota Pendirian', '4 Mei 2010', 'AKTA-12', '3 Mei 2010', 'AKTA-34',
+      '7 Juni 2015', 'AHU-UJI-1', 'NIBNomor NIB-1, tanggal 1 Januari 2011', 'Izin lainIzin gudang, nomor IZIN-2, tanggal 2 Februari 2012',
+      'Perdagangan', 'Menjual bahan pokok', 'Jalan Usaha 1', 'Jalan Gudang 2', '0210000000', 'usaha@contoh.test', 'Sewa gedung',
+      'Gaji karyawan', 'Direktur Uji, NIK 0001010203857001, 60,00%', 'Komisaris Uji, NIK 0001010203857002, 15,50%',
+      'Badan usahaInduk Uji, NPWP 0000000000000009, 24,50%', '1 Januari 2020', 'Rendah', 'Usaha lama',
+      'Direktur Uji (pengurus, wakil, pemilik manfaat)', '2 Maret 1985', 'Bukan PEP', 'Direktur Utama', 'Surat kuasa', 'KUASA-1',
+      '5 April 2019', '080000000002', 'Pengendalian atau manfaat tanpa kepemilikan', 'Mengendalikan usaha', 'Alias Direktur',
+      'Tempat Lahir Uji', 'Perempuan', 'Cerai mati', 'Jalan KTP Direktur 3', 'Jalan Tinggal Direktur 4', 'Pengusaha', 'Kantor Uji',
+      'Jalan Kantor 5', '0210000005', 'Dividen', 'Rp120.000.000,50', 'Komisaris Uji (pengurus)', '7 Juni 1980', 'JabatanKomisaris',
+    ]) {
+      expect(shown).toContain(text)
+    }
+  })
+
+  test('of an entity without owners shows none', async () => {
+    await open('/customers/0000000001', staff(['TELLER']), { [VIEW]: { body: entity(company({ legalForm: 'KOPERASI', owners: [] })) } })
+    await screen.findByRole('heading', { name: 'Usaha Uji (Koperasi)' })
+    expect(screen.queryByText('Pemilik')).not.toBeInTheDocument()
   })
 
   test('one that does not exist, or is another branch\'s, gives one message', async () => {

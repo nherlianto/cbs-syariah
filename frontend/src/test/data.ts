@@ -1,6 +1,7 @@
 import type { Approval } from '../approval/kinds.ts'
 import type { Staff } from '../auth/useStaff.ts'
-import type { Customer, CustomerData, CustomerRow } from '../customer/types.ts'
+import type { EntityData, Owner, Person } from '../customer/entity/types.ts'
+import type { Customer, CustomerData, CustomerRow, Entity } from '../customer/types.ts'
 
 // Invented people. Their NIKs start with region code 00, which is not issued.
 
@@ -53,6 +54,7 @@ export const person = (changes: Partial<CustomerData> = {}): CustomerData => ({
 })
 
 export const customer = (changes: Partial<CustomerData> = {}, homeBranchCode = '002'): Customer => ({
+  customerType: 'INDIVIDUAL',
   cifNumber: '0000000001',
   homeBranchCode,
   customer: person(changes),
@@ -60,9 +62,12 @@ export const customer = (changes: Partial<CustomerData> = {}, homeBranchCode = '
 
 export const row = (cifNumber: string, changes: Partial<CustomerRow> = {}): CustomerRow => ({
   cifNumber,
+  customerType: 'INDIVIDUAL',
   fullName: 'Nasabah Uji',
   birthDate: '1985-03-02',
   nik: '************0001',
+  legalForm: null,
+  npwp: null,
   homeBranchCode: '002',
   riskLevel: 'LOW',
   ...changes,
@@ -95,3 +100,107 @@ export const approval = (changes: Partial<Approval> = {}): Approval => ({
   lastErrorAt: null,
   ...changes,
 })
+
+export const DIRECTOR_NIK = '0001010203857001'
+export const COMMISSIONER_NIK = '0001010203857002'
+const NPWP = '0000000000000001'
+
+/** Someone in all three roles, with every field filled in. */
+export const director = (changes: Partial<Person> = {}): Person => ({
+  fullName: 'Direktur Uji',
+  nik: DIRECTOR_NIK,
+  birthDate: '1985-03-02',
+  pepStatus: 'NONE',
+  management: { position: 'Direktur Utama' },
+  representative: { basis: 'POWER_OF_ATTORNEY', powerNumber: 'KUASA-1', powerDate: '2019-04-05', mobileNumber: '080000000002' },
+  beneficialOwner: {
+    basis: 'CONTROL',
+    description: 'Mengendalikan usaha',
+    riskLevel: 'LOW',
+    alias: 'Alias Direktur',
+    birthPlace: 'Tempat Lahir Uji',
+    gender: 'FEMALE',
+    maritalStatus: 'WIDOWED',
+    address: address('Jalan KTP Direktur 3'),
+    currentAddress: address('Jalan Tinggal Direktur 4'),
+    occupation: 'Pengusaha',
+    employer: { name: 'Kantor Uji', address: 'Jalan Kantor 5', phone: '0210000005' },
+    sourceOfFunds: 'OTHER',
+    sourceOfFundsOther: 'Dividen',
+    yearlyIncome: '120000000.50',
+  },
+  ...changes,
+})
+
+/** Only a member of management. */
+export const commissioner = (changes: Partial<Person> = {}): Person => ({
+  fullName: 'Komisaris Uji',
+  nik: COMMISSIONER_NIK,
+  birthDate: '1980-06-07',
+  pepStatus: 'NONE',
+  management: { position: 'Komisaris' },
+  representative: null,
+  beneficialOwner: null,
+  ...changes,
+})
+
+export const owner = (name: string, identityNumber: string, percentage: string, type = 'PERSON'): Owner => ({
+  type,
+  name,
+  identityNumber,
+  percentage,
+})
+
+/** An entity with every field filled in. */
+export const company = (changes: Partial<EntityData> = {}): EntityData => ({
+  name: 'Usaha Uji',
+  legalForm: 'PT',
+  npwp: NPWP,
+  establishedIn: 'Kota Pendirian',
+  establishedOn: '2010-05-04',
+  deedNumber: 'AKTA-12',
+  deedDate: '2010-05-03',
+  amendmentNumber: 'AKTA-34',
+  amendmentDate: '2015-06-07',
+  registrationNumber: 'AHU-UJI-1',
+  licences: [
+    { type: 'NIB', typeOther: null, number: 'NIB-1', issuedOn: '2011-01-01' },
+    { type: 'OTHER', typeOther: 'Izin gudang', number: 'IZIN-2', issuedOn: '2012-02-02' },
+  ],
+  lineOfBusiness: 'Perdagangan',
+  activities: 'Menjual bahan pokok',
+  address: address('Jalan Usaha 1'),
+  businessAddress: address('Jalan Gudang 2'),
+  phone: '0210000000',
+  email: 'usaha@contoh.test',
+  sourceOfFunds: 'OTHER',
+  sourceOfFundsOther: 'Sewa gedung',
+  purpose: 'OTHER',
+  purposeOther: 'Gaji karyawan',
+  owners: [
+    owner('Direktur Uji', DIRECTOR_NIK, '60.00'),
+    owner('Komisaris Uji', COMMISSIONER_NIK, '15.50'),
+    owner('Induk Uji', '0000000000000009', '24.50', 'ENTITY'),
+  ],
+  ownersStatedOn: '2020-01-01',
+  people: [director(), commissioner()],
+  riskLevel: 'LOW',
+  riskReason: 'Usaha lama',
+  ...changes,
+})
+
+export const entity = (changes: Partial<EntityData> = {}, homeBranchCode = '002'): Entity => ({
+  customerType: 'ENTITY',
+  cifNumber: '0000000001',
+  homeBranchCode,
+  entity: company(changes),
+})
+
+/** A Pending registration of an entity, made by someone else. */
+export const entityApproval = (data: Partial<EntityData> = {}, changes: Partial<Approval> = {}): Approval =>
+  approval({
+    kind: 'CUSTOMER_ENTITY_CREATE',
+    subjectId: `NPWP-${NPWP}`,
+    after: { homeBranchCode: '002', ...company(data), entityOwnersAbove25: [], differentFrom: [] },
+    ...changes,
+  })

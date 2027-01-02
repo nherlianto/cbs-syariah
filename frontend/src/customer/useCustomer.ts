@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { ApiError, useApi } from '../api/client.ts'
 import { messageFor } from '../api/messages.ts'
-import { CIF_NUMBER, type Customer } from './types.ts'
+import { CIF_NUMBER, type Cif } from './types.ts'
 
-type State = { status: 'loading' } | { status: 'loaded'; customer: Customer } | { status: 'error'; message: string }
+type State = { status: 'loading' } | { status: 'loaded'; customer: Cif } | { status: 'error'; message: string }
 
 const NOT_FOUND = 'Nasabah dengan nomor CIF ini tidak ditemukan, atau terdaftar di cabang lain.'
 
-/** Loads one customer; each load is a view in the audit log. Give the component a key per CIF number. */
+/** Loads one customer, of either type; each load is a view in the audit log. Give the component a key per CIF number. */
 export function useCustomer(cifNumber: string): State {
   const api = useApi()
   const valid = CIF_NUMBER.test(cifNumber)
@@ -16,7 +16,7 @@ export function useCustomer(cifNumber: string): State {
   useEffect(() => {
     if (!valid) return
     const controller = new AbortController()
-    api<Customer>(`/api/customers/${cifNumber}`, { signal: controller.signal })
+    api<Cif>(`/api/customers/${cifNumber}`, { signal: controller.signal })
       .then((customer) => setState({ status: 'loaded', customer }))
       .catch((e: unknown) => {
         if (controller.signal.aborted) return

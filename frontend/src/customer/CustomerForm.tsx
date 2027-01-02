@@ -1,90 +1,20 @@
-import { Card, Checkbox, Col, Form, Input, Radio, Row, Select, type FormInstance } from 'antd'
+import { Checkbox, Col, Form, Input, Radio, Select, type FormInstance } from 'antd'
 import type { ReactNode } from 'react'
-import { amountToInput, parseAmount } from '../format.ts'
+import { AddressFields, AmountInput, Field as AnyField, Section } from './fields.tsx'
 import type { FormValues } from './formValues.ts'
-import {
-  ADDRESS_LABELS,
-  GENDERS,
-  MARITAL_STATUSES,
-  PEP_STATUSES,
-  PURPOSES,
-  RISK_LEVELS,
-  SECTIONS,
-  SOURCES_OF_FUNDS,
-} from './labels.ts'
-import { check, RULES } from './rules.ts'
+import { GENDERS, MARITAL_STATUSES, options, PEP_STATUSES, PURPOSES, RISK_LEVELS, SECTIONS, SOURCES_OF_FUNDS } from './labels.ts'
+import { employerNeedsName, RULES, type FormRule } from './rules.ts'
 
 const LABELS: Record<string, string> = Object.assign({}, ...SECTIONS.map((section) => section.fields))
 
-const options = (choices: Record<string, string>) => Object.entries(choices).map(([value, label]) => ({ value, label }))
-
-/** One field with its label and its rule. */
-function Field({ path, children, wide, hint }: { path: string; children?: ReactNode; wide?: boolean; hint?: string }) {
-  return (
-    <Col span={wide ? 24 : 12}>
-      <Form.Item
-        name={path.split('.')}
-        label={LABELS[path]}
-        required={RULES[path].required}
-        extra={hint}
-        validateFirst
-        rules={[
-          {
-            validator: (_, value: string | undefined) => {
-              const wrong = check(path, value)
-              return wrong ? Promise.reject(new Error(wrong)) : Promise.resolve()
-            },
-          },
-          ...(path === 'actsForSelf'
-            ? [{ validator: (_: unknown, v: unknown) => (v === 'no' ? Promise.reject(new Error(RULES[path].text)) : Promise.resolve()) }]
-            : []),
-          ...(path === 'employer.name'
-            ? [
-                ({ getFieldValue }: { getFieldValue: FormInstance['getFieldValue'] }) => ({
-                  validator: (_: unknown, v: string | undefined) => {
-                    const needed = !v?.trim() && (getFieldValue(['employer', 'address'])?.trim() || getFieldValue(['employer', 'phone'])?.trim())
-                    return needed ? Promise.reject(new Error(RULES[path].text)) : Promise.resolve()
-                  },
-                }),
-              ]
-            : []),
-        ]}
-      >
-        {children ?? <Input autoComplete="off" />}
-      </Form.Item>
-    </Col>
-  )
+/** One field of an individual. */
+function Field({ path, ...rest }: { path: string; children?: ReactNode; wide?: boolean; hint?: string; rules?: FormRule[] }) {
+  return <AnyField name={path.split('.')} label={LABELS[path]} rule={RULES[path]} {...rest} />
 }
 
-/** An amount stays the text that was typed; leaving the field only adds the dots between thousands. */
-function AmountInput({ value, onChange, ...rest }: { value?: string; onChange?: (value: string) => void; id?: string }) {
-  return (
-    <Input
-      {...rest}
-      autoComplete="off"
-      inputMode="decimal"
-      prefix="Rp"
-      value={value}
-      onChange={(e) => onChange?.(e.target.value)}
-      onBlur={() => {
-        const amount = parseAmount(value ?? '')
-        if (amount) onChange?.(amountToInput(amount))
-      }}
-    />
-  )
-}
-
-function AddressFields({ prefix }: { prefix: 'address' | 'currentAddress' }) {
-  return Object.keys(ADDRESS_LABELS).map((part) => <Field key={part} path={`${prefix}.${part}`} wide={part === 'street'} />)
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Card title={title} size="small" style={{ marginBottom: 16 }}>
-      <Row gutter={24}>{children}</Row>
-    </Card>
-  )
-}
+const mustBeYes: FormRule = () => ({
+  validator: (_, value) => (value === 'no' ? Promise.reject(new Error(RULES.actsForSelf.text)) : Promise.resolve()),
+})
 
 /** The customer form. What is typed lives only in `form`, in memory. */
 export function CustomerForm({
@@ -150,7 +80,7 @@ export function CustomerForm({
       </Section>
 
       <Section title="Alamat sesuai KTP">
-        <AddressFields prefix="address" />
+        <AddressFields name={['address']} path="address" rules={RULES} />
         <Col span={24}>
           <Form.Item name="livesElsewhere" valuePropName="checked" noStyle>
             <Checkbox>Nasabah tinggal di alamat lain</Checkbox>
@@ -159,7 +89,7 @@ export function CustomerForm({
       </Section>
       {livesElsewhere && (
         <Section title="Alamat tinggal sekarang">
-          <AddressFields prefix="currentAddress" />
+          <AddressFields name={['currentAddress']} path="currentAddress" rules={RULES} />
         </Section>
       )}
 
@@ -170,7 +100,7 @@ export function CustomerForm({
 
       <Section title="Pekerjaan dan keuangan">
         <Field path="occupation" />
-        <Field path="employer.name" />
+        <Field path="employer.name" rules={[employerNeedsName(['employer'], RULES['employer.name'])]} />
         <Field path="employer.address" />
         <Field path="employer.phone" />
         <Field path="sourceOfFunds">
@@ -190,7 +120,7 @@ export function CustomerForm({
           <Select options={options(PURPOSES)} />
         </Field>
         {purpose === 'OTHER' && <Field path="purposeOther" />}
-        <Field path="actsForSelf" wide hint="Pilih Ya hanya jika tidak ada pemilik manfaat lain.">
+        <Field path="actsForSelf" rules={[mustBeYes]} wide hint="Pilih Ya hanya jika tidak ada pemilik manfaat lain.">
           <Radio.Group
             options={[
               { value: 'yes', label: 'Ya' },

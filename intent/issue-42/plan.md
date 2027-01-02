@@ -27,6 +27,8 @@ Backend paths are under `backend/src/main/java/id/cbs/syariah/customer/`, screen
 | `EntitySubmission.java`, `EntityController.java` | `POST /api/customers/entities`, `PUT /api/customers/entities/{cifNumber}` |
 | `EntityChangeRequests.java`, `EntityRegister.java` | Asking and applying, as `CustomerChangeRequests` and `CustomerRegister` do for individuals |
 | `JooqEntities.java` | The four entity tables. An update replaces the lists |
+| `Cif.java`, `Entity.java` | A record of either type, as an answer and for the public API |
+| `CustomerRequests.java` | What asking for a change has in common for both types, taken out of `CustomerChangeRequests` |
 
 ### Backend: existing files
 
@@ -49,6 +51,8 @@ Backend paths are under `backend/src/main/java/id/cbs/syariah/customer/`, screen
 | `customer/DuplicatePanel.tsx`, `api/messages.ts` | Texts for an entity, and for `NPWP_TAKEN` |
 | `customer/SearchPage.tsx`, `search.ts`, `types.ts` | NPWP field; columns for the type and for NIK or NPWP |
 | `customer/CustomerPage.tsx`, `ChangePage.tsx` | Show or edit what the record's type asks for |
+| `customer/editorKind.ts`, `individual.ts`, `entity/entity.ts`, `fields.tsx`, `Registration.tsx` (new) | What differs between the two types for the editor, and the parts of a form and of a registration that they share |
+| `values.ts` | Compares two versions section by section, for the inbox and for the list of changes before sending |
 | `Screens.tsx` | `/customers/entities/new`, with the menu "Daftarkan badan usaha" |
 | `approval/kinds.ts`, `ApprovalDetail.tsx`, `correction.ts` | The four kinds, the warnings of R26, and correcting a refused registration. Sections get a key, and one that is there only before is shown as removed |
 
@@ -65,6 +69,17 @@ Backend paths are under `backend/src/main/java/id/cbs/syariah/customer/`, screen
 - **Has the record changed?** Lists keep the order they were entered in, and are read back by sequence, so that "before" can be compared as a whole, as for individuals.
 - **People in a change** are matched by NIK when before and after are compared. A corrected NIK therefore shows as one person removed and one added, which is what the checker should look at.
 - **NIK in the page.** A list of people uses the NIK only to match in memory. It is shown where the spec shows it, and is not in an address.
+
+## Built differently
+
+Found while building, and not in the sections above:
+
+- **No update on the lists.** The application role may select, insert and delete on `_licence`, `_owner` and `_person`, and not update, which is less than the spec allows. An approved change replaces them.
+- **Rules added.** An owner's number is listed once, whatever their type, because two small shares would hide a large one. Dates lie between 1800 and the business date. A name and a licence number hold a letter or a digit, because duplicates are found by those alone.
+- **A share is typed with the person.** In the form, someone among the people gets their percentage there, so that they are not typed again as an owner (R25). "Pemilik lain" holds the other owners. What is sent still has one list of owners.
+- **Rules about several people stay on the server.** The form checks each field. The total, the 25% rule and the three roles are refused by the server and marked at the field or the list.
+- **Two columns.** Search shows NIK and NPWP in separate columns, so the existing tests keep their headers.
+- **Commits.** Steps 3 to 5 share `JooqCustomers` and `CustomerRegister`, and steps 6 and 7 share the form that a correction opens, so each group is one commit.
 
 ## Order of work
 

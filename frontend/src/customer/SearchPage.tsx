@@ -5,7 +5,9 @@ import { useApi } from '../api/client.ts'
 import { messageFor } from '../api/messages.ts'
 import { isHq, useStaff } from '../auth/useStaff.ts'
 import { formatDate, parseDate } from '../format.ts'
+import { LEGAL_FORMS } from './entity/labels.ts'
 import { RISK_LEVELS } from './labels.ts'
+import { NOTHING } from '../values.ts'
 import { clean } from './rules.ts'
 import { useLastSearch, type Criteria, type SearchForm } from './search.ts'
 import { CIF_NUMBER, type CustomerRow, type Page } from './types.ts'
@@ -51,12 +53,13 @@ export function SearchPage() {
     const criteria: Criteria = {
       cifNumber: text(typed.cifNumber),
       nik: text(typed.nik),
+      npwp: text(typed.npwp),
       name: text(typed.name),
       birthDate: parseDate(typed.birthDate ?? '') ?? undefined,
     }
-    if (!criteria.cifNumber && !criteria.nik && !criteria.name) {
+    if (!criteria.cifNumber && !criteria.nik && !criteria.npwp && !criteria.name) {
       keep(null)
-      setProblem('Isi nomor CIF, NIK, atau nama. Tanggal lahir saja tidak cukup.')
+      setProblem('Isi nomor CIF, NIK, NPWP, atau nama. Tanggal lahir saja tidak cukup.')
       return
     }
     void search(typed, criteria, 0)
@@ -75,6 +78,11 @@ export function SearchPage() {
             </Col>
             <Col span={12}>
               <Form.Item name="nik" label="NIK" rules={[fits((t) => /^\d{16}$/.test(t), 'NIK terdiri dari 16 angka.')]}>
+                <Input autoComplete="off" inputMode="numeric" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="npwp" label="NPWP badan usaha" rules={[fits((t) => /^\d{16}$/.test(t), 'NPWP terdiri dari 16 angka.')]}>
                 <Input autoComplete="off" inputMode="numeric" />
               </Form.Item>
             </Col>
@@ -131,8 +139,14 @@ export function SearchPage() {
           columns={[
             { title: 'Nomor CIF', dataIndex: 'cifNumber', render: (cif: string) => <Link to={`/customers/${cif}`}>{cif}</Link> },
             { title: 'Nama', dataIndex: 'fullName' },
-            { title: 'Tanggal lahir', dataIndex: 'birthDate', render: formatDate },
-            { title: 'NIK', dataIndex: 'nik' },
+            {
+              title: 'Jenis',
+              dataIndex: 'legalForm',
+              render: (form: string | null, row) => (row.customerType === 'ENTITY' ? (LEGAL_FORMS[form ?? ''] ?? form) : 'Perorangan'),
+            },
+            { title: 'Tanggal lahir', dataIndex: 'birthDate', render: (date: string | null) => (date ? formatDate(date) : NOTHING) },
+            { title: 'NIK', dataIndex: 'nik', render: (nik: string | null) => nik ?? NOTHING },
+            { title: 'NPWP', dataIndex: 'npwp', render: (npwp: string | null) => npwp ?? NOTHING },
             { title: 'Cabang', dataIndex: 'homeBranchCode' },
             {
               title: 'Risiko',

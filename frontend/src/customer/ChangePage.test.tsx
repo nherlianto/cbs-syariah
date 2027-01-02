@@ -2,8 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { open } from '../test/app.tsx'
-import { customer, person, staff } from '../test/data.ts'
-import { choose, fill, send, shows } from '../test/fields.ts'
+import { commissioner, company, customer, director, entity, person, staff } from '../test/data.ts'
+import { choose, fill, section, send, shows } from '../test/fields.ts'
 
 const VIEW = 'GET /api/customers/0000000001'
 const CHANGE = 'PUT /api/customers/0000000001'
@@ -85,4 +85,46 @@ test('a customer of another branch cannot be changed, also by someone who is HQ 
   await open('/customers/0000000001/edit', staff(['HQ', 'TELLER']), { [VIEW]: { body: customer({}, '001') } })
   await shows('Hanya staf cabang 001 yang dapat mengubah data nasabah ini.')
   expect(screen.queryByLabelText('NIK')).not.toBeInTheDocument()
+})
+
+// Entities (issue #42)
+
+const CHANGE_ENTITY = 'PUT /api/customers/entities/0000000001'
+const changeEntity = async (routes = {}, current = entity()) => {
+  const api = await open('/customers/0000000001/edit', staff(['TELLER']), { [VIEW]: { body: current }, ...routes })
+  await screen.findByLabelText('NPWP')
+  return api
+}
+
+test('an entity is changed in its own form and at its own address, people included', async () => {
+  const api = await changeEntity({ [CHANGE_ENTITY]: accepted })
+  fill('Nomor telepon', '0210000009')
+  fill('Jabatan', 'Komisaris Utama', section('Orang 2'))
+  await review()
+  const dialog = await screen.findByRole('dialog', { name: 'Yang akan berubah' })
+  expect(within(dialog).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').map((c) => c.textContent))).toEqual([
+    ['Nomor telepon', '0210000000', '0210000009'],
+    ['Komisaris Uji (pengurus): Jabatan', 'Komisaris', 'Komisaris Utama'],
+  ])
+  await send()
+  await shows('Perubahan terkirim')
+  expect(api.to(CHANGE_ENTITY)[0].body).toEqual({
+    entity: company({ phone: '0210000009', people: [director(), commissioner({ management: { position: 'Komisaris Utama' } })] }),
+    differentFrom: [],
+  })
+})
+
+test('a person who is removed or added is listed as such', async () => {
+  await changeEntity()
+  await userEvent.click(screen.getByRole('button', { name: 'Hapus orang 2' }))
+  await review()
+  const dialog = await screen.findByRole('dialog', { name: 'Yang akan berubah' })
+  expect(dialog).toHaveTextContent('Komisaris Uji (pengurus)TercatatDihapus')
+})
+
+test('an entity cannot be sent without a change either', async () => {
+  const api = await changeEntity()
+  await review()
+  await shows('Belum ada data yang diubah.')
+  expect(api.to(CHANGE_ENTITY)).toHaveLength(0)
 })

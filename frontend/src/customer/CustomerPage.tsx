@@ -2,6 +2,7 @@ import { Alert, Button, Flex, Spin, Typography } from 'antd'
 import { Link, useNavigate, useParams } from 'react-router'
 import { mayMakeCustomers, useStaff } from '../auth/useStaff.ts'
 import { ValueSections } from '../ValueSections.tsx'
+import { describeEntity, entityTitle } from './entity/labels.ts'
 import { describeCustomer } from './labels.ts'
 import { useCustomer } from './useCustomer.ts'
 
@@ -25,21 +26,26 @@ function Record({ cifNumber }: { cifNumber: string }) {
   if (state.status === 'loading') return <Spin />
   if (state.status === 'error') return <Alert type="error" showIcon title={state.message} />
 
-  const { customer, homeBranchCode } = state.customer
+  const record = state.customer
+  const { homeBranchCode } = record
+  const [title, sections] =
+    record.customerType === 'ENTITY'
+      ? [entityTitle(record.entity.name, record.entity.legalForm), describeEntity({ homeBranchCode, ...record.entity })]
+      : [record.customer.fullName, describeCustomer({ homeBranchCode, ...record.customer })]
   return (
     <>
       <Flex justify="space-between" align="start">
         <div>
           <Typography.Title level={3} style={{ marginTop: 0 }}>
-            {customer.fullName}
+            {title}
           </Typography.Title>
-          <Typography.Paragraph type="secondary">CIF {state.customer.cifNumber}</Typography.Paragraph>
+          <Typography.Paragraph type="secondary">CIF {record.cifNumber}</Typography.Paragraph>
         </div>
         {mayMakeCustomers(staff) && staff.branchCode === homeBranchCode && (
           <Button onClick={() => void navigate(`/customers/${cifNumber}/edit`)}>Ubah data</Button>
         )}
       </Flex>
-      <ValueSections sections={describeCustomer({ homeBranchCode, ...customer })} />
+      <ValueSections sections={sections} />
     </>
   )
 }

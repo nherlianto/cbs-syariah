@@ -1,8 +1,9 @@
 import { createContext, useContext } from 'react'
+import type { EntityData } from '../customer/entity/types.ts'
 import type { CustomerData } from '../customer/types.ts'
 
 /** A registration that was not approved, for the form to start with. */
-export type Correction = { customer: CustomerData; requestId: number; reason: string | null }
+export type Correction = { requestId: number; reason: string | null; customer?: CustomerData; entity?: EntityData }
 
 /**
  * Passed from the inbox to the form through memory. The router's own state would put a customer's data

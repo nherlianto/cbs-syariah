@@ -12,8 +12,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The tenant's customers: applies approved registrations and changes, and serves searches and views, each
- * audited. Staff other than HQ reach only their own branch's customers.
+ * The tenant's customers: serves searches and views of both individuals and entities, each audited, and
+ * applies approved registrations and changes of individuals ({@link EntityRegister} those of entities). Staff other than HQ reach only their own branch's customers.
  */
 @Service
 class CustomerRegister implements Customers {
@@ -21,10 +21,12 @@ class CustomerRegister implements Customers {
     static final int MAX_PAGE_SIZE = 100;
 
     private final JooqCustomers customers;
+    private final JooqEntities entities;
     private final CustomerContext context;
 
-    CustomerRegister(JooqCustomers customers, CustomerContext context) {
+    CustomerRegister(JooqCustomers customers, JooqEntities entities, CustomerContext context) {
         this.customers = customers;
+        this.entities = entities;
         this.context = context;
     }
 
@@ -32,8 +34,7 @@ class CustomerRegister implements Customers {
     @Transactional
     public Optional<CustomerSummary> find(String cifNumber) {
         context.requireTenant();
-        return customers.find(cifNumber)
-                .map(c -> new CustomerSummary(c.cifNumber(), c.customer().fullName(), c.homeBranchCode(), c.customer().riskLevel()));
+        return customers.find(cifNumber).<Cif>map(c -> c).or(() -> entities.find(cifNumber)).map(Cif::summary);
     }
 
     /** Creates the CIF an approved request asks for, in the branch the request is limited to. */
@@ -45,7 +46,7 @@ class CustomerRegister implements Customers {
         requireStillValid(data);
         requireNoOtherCustomer(data, null, true, CustomerValues.differentFrom(request.after()));
         var customer = new Customer(customers.nextNumber(), request.branchCode(), data);
-        refusingATakenNik(() -> customers.insert(customer, approved(request, checker)));
+        refusingATakenNik(() -> customers.insert(customer, context.approved(request, checker)));
         context.audit("CUSTOMER_CREATED", customer.cifNumber(), checker, null, CustomerValues.of(data, customer.homeBranchCode()),
                 request.id());
     }
@@ -65,7 +66,7 @@ class CustomerRegister implements Customers {
         var data = CustomerValues.toData(request.after());
         requireStillValid(data);
         requireNoOtherCustomer(data, cifNumber, !data.sameIdentityAs(before), CustomerValues.differentFrom(request.after()));
-        var approved = approved(request, checker);
+        var approved = context.approved(request, checker);
         refusingATakenNik(() -> customers.update(cifNumber, data, approved));
         if (data.riskLevel() != before.riskLevel() || !data.riskReason().equals(before.riskReason())
                 || data.pepStatus() != before.pepStatus()) {
@@ -75,11 +76,7 @@ class CustomerRegister implements Customers {
                 CustomerValues.of(data, current.homeBranchCode()), request.id());
     }
 
-    private JooqCustomers.Approved approved(ApprovalRequest request, StaffUser checker) {
-        return new JooqCustomers.Approved(request.id(), request.maker(), checker.username(), context.businessDate(), context.now());
-    }
-
-    private static ApprovalConflictException changed() {
+    static ApprovalConflictException changed() {
         return new ApprovalConflictException("RECORD_CHANGED", "The customer has changed since this was asked for");
     }
 
@@ -122,7 +119,7 @@ class CustomerRegister implements Customers {
     CustomerPage search(CustomerSearch search, int page, int size, StaffUser actor) {
         context.requireInTheirTenant(actor);
         if (!search.hasCriterion()) {
-            throw new InvalidCustomerException(Map.of("criteria", "give a CIF number, a NIK or a name"));
+            throw new InvalidCustomerException(Map.of("criteria", "give a CIF number, a NIK, an NPWP or a name"));
         }
         if (search.birthDate() != null && (search.birthDate().getYear() < 1 || search.birthDate().getYear() > 9999)) {
             throw new InvalidCustomerException(Map.of("birthDate", "must have a year between 1 and 9999"));
@@ -139,9 +136,9 @@ class CustomerRegister implements Customers {
      * probing for other branches' customers leaves a trace.
      */
     @Transactional
-    Optional<Customer> view(String cifNumber, StaffUser actor) {
+    Optional<Cif> view(String cifNumber, StaffUser actor) {
         context.requireInTheirTenant(actor);
-        var customer = customers.findVisibleTo(actor, cifNumber);
+        var customer = customers.findVisibleTo(actor, cifNumber).<Cif>map(c -> c).or(() -> entities.findVisibleTo(actor, cifNumber));
         context.audit(customer.isPresent() ? "CUSTOMER_VIEWED" : "CUSTOMER_VIEW_NOT_FOUND", cifNumber, actor, null, null, null);
         return customer;
     }

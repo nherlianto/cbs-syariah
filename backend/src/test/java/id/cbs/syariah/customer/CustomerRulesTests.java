@@ -108,9 +108,9 @@ class CustomerRulesTests {
     void nothingThatHoldsCustomerDataPrintsIt() {
         var data = data(person(1));
         for (var printed : java.util.List.of(data, data.address(), data.employer(), new Customer("0000000001", "001", data),
-                new CustomerSubmission(data, null), new CustomerSearch(null, data.nik(), data.fullName(), data.birthDate()),
-                new CustomerSummary("0000000001", data.fullName(), "001", RiskLevel.LOW),
-                new CustomerPage.Row("0000000001", data.fullName(), data.birthDate(), data.nik(), "001", RiskLevel.LOW))) {
+                new CustomerSubmission(data, null), new CustomerSearch(null, data.nik(), null, data.fullName(), data.birthDate()),
+                new CustomerSummary("0000000001", CustomerType.INDIVIDUAL, data.fullName(), "001", RiskLevel.LOW),
+                new CustomerPage.Row("0000000001", CustomerType.INDIVIDUAL, data.fullName(), data.birthDate(), data.nik(), null, null, "001", RiskLevel.LOW))) {
             assertThat(printed.toString()).doesNotContain("Uji").doesNotContain("0385").doesNotContain("1985");
         }
     }
