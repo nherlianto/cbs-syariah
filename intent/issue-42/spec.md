@@ -2,7 +2,7 @@
 
 From: intent.md (issue #42).
 
-The requirements follow the recommended option of each area of concern, and change if another is chosen. "As #35" means the rule in `intent/issue-35/spec.md` applies unchanged.
+The requirements follow the decisions recorded under Areas of concern. "As #35" means the rule in `intent/issue-35/spec.md` applies unchanged.
 
 Terms used below, beyond `GLOSSARY.md`:
 
@@ -191,32 +191,32 @@ C1. **Which entities come first.** POJK 8/2023 has separate rules for government
 - Option C: A, and foreigners as owners or directors, with a passport. It adds a second kind of identity to every rule about people.
 
 Owner: product
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C2. **Who counts as a beneficial owner.** POJK 8/2023 gives no percentage. Perpres 13/2018 uses more than 25% of shares, capital or profit, and also control without ownership.
 - Option A (recommended): the maker names the beneficial owners with a basis. The system requires everyone with more than 25% to be among them, and the checker is warned when another entity holds more than 25%. A member of management is named only when nobody else qualifies (Pasal 33).
 - Option B: also record the owners behind each owning entity, layer by layer, and let the system work it out. It is stricter, but much more to enter, and few BPRS customers have such structures.
 
 Owner: compliance
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C3. **Entities without an NPWP.** POJK 8/2023 asks for the NPWP only where the entity must have one. The system needs one number that identifies an entity.
 - Option A (recommended): the NPWP is required, and is what keeps an entity to one CIF. An entity without one must get it first.
 - Option B: it is optional. An entity without one is recognised only by name and licence number, so two CIFs for one entity become possible.
 
 Owner: compliance
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C4. **Whose PEP status makes an entity high risk.** POJK 8/2023 names the customer and its beneficial owners, not directors or representatives.
 - Option A (recommended): anyone recorded. A PEP who runs the entity or moves its money is a similar risk, and it is one simple rule. More entities go to HQ for approval.
 - Option B: only beneficial owners, as the regulation says. Others are recorded, and the checker sees a warning.
 
 Owner: compliance
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C5. **Screens.** For individuals the API came first and the screens in a separate issue. Those screens (#39) will be in use when this is built.
 - Option A (recommended): include the screens here (R25, R26). Otherwise an entity turns up in search and the inbox, where staff could neither open nor decide it properly.
 - Option B: API only, then a separate issue for the screens. Each review is smaller, but entities must stay hidden from search and the inbox until then.
 
 Owner: product
-Decision: pending
+Decision: Option A (2027-01-02).
