@@ -3,16 +3,10 @@ package id.cbs.syariah.customer;
 import id.cbs.syariah.approval.ApprovalHandler;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
+/** Registers a handler for each {@link CustomerKind}. */
 @Configuration(proxyBeanMethods = false)
-class CustomerConfig implements WebMvcConfigurer {
-
-    @Override
-    public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(new CustomerRoleInterceptor()).addPathPatterns("/api/customers", "/api/customers/**");
-    }
+class CustomerConfig {
 
     @Bean
     static ApprovalHandler customerCreateHandler(CustomerRegister register) {

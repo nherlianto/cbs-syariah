@@ -11,6 +11,7 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 /**
  * What the bank holds about an individual customer: the identification data of POJK 8/2023, Pasal 25,
@@ -30,11 +31,11 @@ record CustomerData(
                 String fullName,
         @Size(max = MAX_NAME_LENGTH) @Pattern(regexp = Text.NO_CONTROL_CHARACTERS, message = Text.NO_CONTROL_CHARACTERS_MESSAGE)
                 String alias,
-        @NotNull LocalDate birthDate,
+        @NotNull @JsonDeserialize(using = Strict.Date.class) LocalDate birthDate,
         @NotNull @Size(max = 100) @Pattern(regexp = Text.NO_CONTROL_CHARACTERS, message = Text.NO_CONTROL_CHARACTERS_MESSAGE)
                 String birthPlace,
-        @NotNull Gender gender,
-        @NotNull MaritalStatus maritalStatus,
+        @NotNull @JsonDeserialize(using = Strict.Constant.class) Gender gender,
+        @NotNull @JsonDeserialize(using = Strict.Constant.class) MaritalStatus maritalStatus,
         @NotNull String nationality,
         @NotNull @Size(max = MAX_NAME_LENGTH)
                 @Pattern(regexp = Text.NO_CONTROL_CHARACTERS, message = Text.NO_CONTROL_CHARACTERS_MESSAGE)
@@ -47,18 +48,18 @@ record CustomerData(
         @NotNull @Size(max = 100) @Pattern(regexp = Text.NO_CONTROL_CHARACTERS, message = Text.NO_CONTROL_CHARACTERS_MESSAGE)
                 String occupation,
         @Valid Employer employer,
-        @NotNull SourceOfFunds sourceOfFunds,
+        @NotNull @JsonDeserialize(using = Strict.Constant.class) SourceOfFunds sourceOfFunds,
         @Size(max = 100) @Pattern(regexp = Text.NO_CONTROL_CHARACTERS, message = Text.NO_CONTROL_CHARACTERS_MESSAGE)
                 String sourceOfFundsOther,
         @NotNull @PositiveOrZero @Digits(integer = 17, fraction = Money.SCALE) @JsonFormat(shape = JsonFormat.Shape.STRING)
                 BigDecimal yearlyIncome,
         @Digits(integer = 17, fraction = Money.SCALE) @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal netWorth,
-        @NotNull Purpose purpose,
+        @NotNull @JsonDeserialize(using = Strict.Constant.class) Purpose purpose,
         @Size(max = 100) @Pattern(regexp = Text.NO_CONTROL_CHARACTERS, message = Text.NO_CONTROL_CHARACTERS_MESSAGE)
                 String purposeOther,
-        @NotNull Boolean actsForSelf,
-        @NotNull PepStatus pepStatus,
-        @NotNull RiskLevel riskLevel,
+        @NotNull @JsonDeserialize(using = Strict.YesOrNo.class) Boolean actsForSelf,
+        @NotNull @JsonDeserialize(using = Strict.Constant.class) PepStatus pepStatus,
+        @NotNull @JsonDeserialize(using = Strict.Constant.class) RiskLevel riskLevel,
         @NotNull @Size(max = 500) @Pattern(regexp = Text.NO_CONTROL_CHARACTERS, message = Text.NO_CONTROL_CHARACTERS_MESSAGE)
                 String riskReason) {
 

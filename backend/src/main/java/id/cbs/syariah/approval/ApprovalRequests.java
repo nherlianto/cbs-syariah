@@ -2,7 +2,6 @@ package id.cbs.syariah.approval;
 
 import id.cbs.syariah.security.StaffUser;
 import java.util.LinkedHashMap;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,13 +32,9 @@ class ApprovalRequests implements Approvals {
             throw new PendingApprovalExistsException();
         }
         var businessDate = context.businessDate();
-        long id;
-        try {
-            id = requests.insert(request, maker, context.now(), businessDate, expiry.lastDecisionDate(businessDate));
-        } catch (DuplicateKeyException e) {
-            // Another request for the subject was made between the check and the insert.
-            throw new PendingApprovalExistsException();
-        }
+        // Nothing is inserted when another request for the subject was made since the check.
+        long id = requests.insert(request, maker, context.now(), businessDate, expiry.lastDecisionDate(businessDate))
+                .orElseThrow(PendingApprovalExistsException::new);
         var asked = new LinkedHashMap<String, Object>();
         asked.put("kind", request.kind());
         asked.put("subjectType", request.subjectType());

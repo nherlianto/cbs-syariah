@@ -68,8 +68,11 @@ class JooqApprovalRequests {
         return dsl.select(EXPIRY_BUSINESS_DAYS).from(table("approval_setting")).fetchOptional(EXPIRY_BUSINESS_DAYS);
     }
 
-    /** Inserts a Pending request and returns its id. */
-    long insert(NewApprovalRequest request, StaffUser maker, Instant at, LocalDate businessDate, LocalDate lastDecisionDate) {
+    /**
+     * Inserts a Pending request and returns its id, or nothing when the subject already has one. A violated
+     * unique key would make PostgreSQL write the subject to its own log, and that may be a customer's NIK.
+     */
+    Optional<Long> insert(NewApprovalRequest request, StaffUser maker, Instant at, LocalDate businessDate, LocalDate lastDecisionDate) {
         return dsl.insertInto(APPROVAL_REQUEST)
                 .set(KIND, request.kind())
                 .set(SUBJECT_TYPE, request.subjectType())
@@ -84,9 +87,9 @@ class JooqApprovalRequests {
                 .set(BUSINESS_DATE, businessDate)
                 .set(LAST_DECISION_DATE, lastDecisionDate)
                 .set(STATUS, ApprovalStatus.PENDING.name())
+                .onConflictDoNothing()
                 .returningResult(ID)
-                .fetchSingle()
-                .value1();
+                .fetchOptional(ID);
     }
 
     /** The request, locked until the transaction ends; empty when its branch is closed to the staff member. */

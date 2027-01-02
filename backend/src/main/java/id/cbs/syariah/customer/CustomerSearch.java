@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 /**
  * What to look for. All criteria given must match; at least one besides the date of birth is needed.
@@ -17,7 +18,7 @@ record CustomerSearch(
         @Size(min = 3, max = CustomerData.MAX_NAME_LENGTH)
                 @Pattern(regexp = Text.NO_CONTROL_CHARACTERS, message = Text.NO_CONTROL_CHARACTERS_MESSAGE)
                 String name,
-        LocalDate birthDate) {
+        @JsonDeserialize(using = Strict.Date.class) LocalDate birthDate) {
 
     CustomerSearch {
         cifNumber = Text.clean(cifNumber);

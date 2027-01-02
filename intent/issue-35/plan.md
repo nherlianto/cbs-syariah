@@ -150,5 +150,8 @@ No golden, jqwik or EOD scenario test is needed: no money moves, and nothing is 
 - Naming CIF numbers in `differentFrom` when there are no possible duplicates gets 400, because there is no list to answer with. Any other mismatch gets 409 with the current list, as planned.
 - Looking up a CIF that is not there, or belongs to another branch, is audited as `CUSTOMER_VIEW_NOT_FOUND`, as journal inquiry does.
 - A body holds the data under `customer`, beside `differentFrom`, and a view returns it under `customer` too.
-- `CustomerContext`, `CustomerConfig`, `CustomerKind` and `Text` are added. One handler class serves the four kinds. There is no `CustomerWebConfig`, and the exceptions are for not found, invalid and existing customers.
+- `CustomerContext`, `CustomerConfig`, `CustomerKind` and `Text` are added. One handler class serves the four kinds. `CustomerWebConfig` holds only the interceptor, because tests of the web layer load it without the services. The exceptions are for not found, invalid and existing customers.
 - The tests share `CustomerApiTest`, and `ApprovalIntegrationTests` builds the `ApprovalRequest` it expects with the new field.
+- `Strict` reads enums, dates and `actsForSelf` from JSON, because Jackson reads the number 0 as an enum's first constant and 1 as `true`.
+- A maker who also holds HQ changes only their own branch's customers, as R15 says. Asking to change a CIF that is not there, or belongs to another branch, is audited as `CUSTOMER_CHANGE_NOT_FOUND`.
+- A second Pending request for a subject no longer runs into the unique key, which would have written the NIK to PostgreSQL's log. Approval and audit records do not print the values they carry.

@@ -37,4 +37,10 @@ record StoredRequest(
     ApprovalRequest forHandler() {
         return new ApprovalRequest(id, kind, subjectType, subjectId, branchCode, maker, before, after);
     }
+
+    /** Leaves out the values and the subject, which may be customer data. */
+    @Override
+    public String toString() {
+        return "StoredRequest[id=" + id + ", kind=" + kind + "]";
+    }
 }

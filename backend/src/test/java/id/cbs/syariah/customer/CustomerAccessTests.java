@@ -132,6 +132,27 @@ class CustomerAccessTests extends CustomerApiTest {
         search(HQ, Map.of("name", "nasabah")).andExpect(jsonPath("$.totalElements").value(1));
     }
 
+    /** HQ sees every branch's customers, but whoever makes a change makes it in their own branch. */
+    @Test
+    void aMakerWhoIsAlsoHqChangesOnlyTheirOwnBranchsCustomers() throws Exception {
+        registered(1);
+        var guru = body(with(person(1), "occupation", "Guru"));
+
+        change(TOKENS.bearer("ujia", "ujia.ganda", "001", "teller", "hq"), FIRST, guru).andExpect(status().isNotFound());
+        change(TOKENS.bearer("ujia", "ujia.ganda", "002", "teller", "hq"), FIRST, guru).andExpect(status().isAccepted());
+    }
+
+    @Test
+    void askingToChangeACustomerThatIsNotThereIsAudited() throws Exception {
+        registered(1);
+
+        change(TELLER_001, FIRST, body(person(1))).andExpect(status().isNotFound());
+        change(TELLER, SECOND, body(person(2))).andExpect(status().isNotFound());
+
+        assertThat(owner.fetch("select username, subject_id from audit_record where action = 'CUSTOMER_CHANGE_NOT_FOUND' order by id")
+                .map(r -> r.intoList())).containsExactly(List.of("ujia.teller9", FIRST), List.of("ujia.teller1", SECOND));
+    }
+
     // R17: requests
 
     @ParameterizedTest
@@ -174,6 +195,17 @@ class CustomerAccessTests extends CustomerApiTest {
                         List.of("ujia.teller9", "001", "NIK_TAKEN", FIRST, "002"),
                         List.of("ujia.teller9", "001", "POSSIBLE_DUPLICATE", FIRST, "002"));
         assertThat(owner.fetchValue("select count(*) from approval_request where status = 'PENDING'")).isEqualTo(0L);
+    }
+
+    @Test
+    void aRefusedChangeIsAuditedUnderTheCustomerItWasFor() throws Exception {
+        registered(1);
+        registered(2);
+
+        change(TELLER, SECOND, body(with(person(2), "nik", nik(1)))).andExpect(status().isConflict());
+
+        assertThat(owner.fetchSingle("select subject_id, username, after->>'reason', after->'shown'->0->>'cifNumber' from audit_record"
+                + " where action = 'CUSTOMER_DUPLICATE_FOUND'").intoList()).containsExactly(SECOND, "ujia.teller1", "NIK_TAKEN", FIRST);
     }
 
     // R23: tenants

@@ -40,4 +40,10 @@ public record NewApprovalRequest(
             Map<String, Object> before, Map<String, Object> after) {
         this(kind, subjectType, subjectId, aboutUsername, null, before, after);
     }
+
+    /** Leaves out the values and the subject, which may be customer data. */
+    @Override
+    public String toString() {
+        return "NewApprovalRequest[kind=" + kind + "]";
+    }
 }

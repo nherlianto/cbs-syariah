@@ -16,15 +16,15 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Turns a registration or change that branch staff ask for into an Approval Request limited to the
  * customer's home branch. It is refused for the same reasons applying it would be.
  *
- * <p>Naming an existing customer, perhaps of another branch, is audited, and that record is kept although
- * the request is refused: it is committed before the refusal is thrown, which is why the transactions are
+ * <p>Naming an existing customer, perhaps of another branch, or a CIF that the maker cannot change is
+ * audited, and that record is kept although the request is refused: it is committed before the refusal is thrown, which is why the transactions are
  * opened here and not by an annotation.
  */
 @Service
 class CustomerChangeRequests {
 
     /** An Approval Request's id, or the refusal to throw once the transaction has committed. */
-    private record Outcome(long approvalRequestId, CustomerExistsException refusal) {}
+    private record Outcome(long approvalRequestId, RuntimeException refusal) {}
 
     private final JooqCustomers customers;
     private final CustomerContext context;
@@ -54,11 +54,16 @@ class CustomerChangeRequests {
         });
     }
 
-    /** Asks for a change of a CIF of the maker's own branch; returns the Approval Request's id. */
+    /** Asks for a change of a CIF of the maker's own branch, even if they are also HQ; returns the Approval Request's id. */
     long requestChange(String cifNumber, CustomerSubmission submission, StaffUser maker) {
         return decide(() -> {
             context.requireInTheirTenant(maker);
-            var current = customers.findVisibleTo(maker, cifNumber).orElseThrow(CustomerNotFoundException::new);
+            var found = customers.find(cifNumber).filter(c -> c.homeBranchCode().equals(maker.branchCode()));
+            if (found.isEmpty()) {
+                context.audit("CUSTOMER_CHANGE_NOT_FOUND", cifNumber, maker, null, null, null);
+                return new Outcome(0, new CustomerNotFoundException());
+            }
+            var current = found.get();
             var data = submission.customer();
             requireValid(data);
             var refusal = findExisting(submission, cifNumber, !data.sameIdentityAs(current.customer()), maker);

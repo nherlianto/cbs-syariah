@@ -90,4 +90,10 @@ public record AuditableAction(
         return new AuditableAction(action, subjectType, subjectId, tenantId, username, null, businessDate, occurredAt,
                 before, after, null, ActorKind.PLATFORM_OPERATOR);
     }
+
+    /** Leaves out the values and the subject, which may be customer data. */
+    @Override
+    public String toString() {
+        return "AuditableAction[action=" + action + "]";
+    }
 }

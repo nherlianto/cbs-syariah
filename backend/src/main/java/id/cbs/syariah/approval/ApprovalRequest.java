@@ -16,4 +16,10 @@ public record ApprovalRequest(
         String branchCode,
         String maker,
         Map<String, Object> before,
-        Map<String, Object> after) {}
+        Map<String, Object> after) {
+    /** Leaves out the values and the subject, which may be customer data. */
+    @Override
+    public String toString() {
+        return "ApprovalRequest[id=" + id + ", kind=" + kind + "]";
+    }
+}

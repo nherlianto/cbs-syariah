@@ -7,12 +7,14 @@ import static id.cbs.syariah.customer.CustomerTestData.person;
 import static id.cbs.syariah.customer.CustomerTestData.with;
 import static id.cbs.syariah.security.TestStaff.callAs;
 import static id.cbs.syariah.security.TestStaff.staff;
+import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -23,10 +25,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -133,10 +138,12 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         "nik, 98765", "nik, 00010102038598765X", "mobileNumber, 98765", "email, RAHASIA", "birthDate, RAHASIA",
         "birthDate, 98765-01-01", "gender, RAHASIA", "maritalStatus, RAHASIA", "yearlyIncome, RAHASIA", "yearlyIncome, -98765",
         "yearlyIncome, 98765.001", "netWorth, 987650000000000000000", "yearlyIncome, 98765e999999999", "nationality, RAHASIA",
-        "actsForSelf, RAHASIA", "riskLevel, RAHASIA", "fullName, RAHASIA\u0007X", "employer, RAHASIA"
+        "actsForSelf, RAHASIA", "riskLevel, RAHASIA", "fullName, RAHASIA\u0007X", "employer, RAHASIA",
+        "sourceOfFunds, RAHASIA", "purpose, RAHASIA", "pepStatus, RAHASIA", "address.postalCode, 98765X",
+        "currentAddress.postalCode, 987654", "employer.phone, RAHASIA"
     })
     void aMalformedFieldIsRefusedByNameAndItsValueAppearsNowhere(String field, String value, CapturedOutput log) throws Exception {
-        register(TELLER, body(with(person(1), field, value))).andExpect(status().isBadRequest())
+        register(TELLER, body(withPath(field, value))).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors").value(hasKey("customer." + field)))
                 .andExpect(content().string(not(containsString("RAHASIA"))))
                 .andExpect(content().string(not(containsString("98765"))));
@@ -145,11 +152,77 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         assertThat(requestCount()).isZero();
     }
 
+    /** Person 1, with one field changed, which may be one of an address or the employer. */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> withPath(String path, Object value) {
+        var person = person(1);
+        var parts = path.split("\\.");
+        var holder = parts.length == 1 ? person : (Map<String, Object>) person.get(parts[0]);
+        holder.put(parts[parts.length - 1], value);
+        return person;
+    }
+
+    static Stream<Arguments> valuesOfAnotherType() {
+        return Stream.of(arguments("riskLevel", 0), arguments("riskLevel", "0"), arguments("pepStatus", 0), arguments("gender", 1),
+                arguments("maritalStatus", 0), arguments("sourceOfFunds", 0), arguments("purpose", 0), arguments("birthDate", 5000),
+                arguments("birthDate", "1985-03-02T10:00:00Z"), arguments("birthDate", List.of(1985, 3, 2)),
+                arguments("actsForSelf", 1), arguments("actsForSelf", "true"));
+    }
+
+    /** A number is never read as the constant, date or confirmation it happens to stand for. */
+    @ParameterizedTest
+    @MethodSource("valuesOfAnotherType")
+    void aValueOfAnotherTypeIsNotConverted(String field, Object value) throws Exception {
+        register(TELLER, body(with(person(1), field, value))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors").value(hasKey("customer." + field)));
+        assertThat(requestCount()).isZero();
+    }
+
+    static final Map<String, Integer> LONGEST = Map.ofEntries(entry("fullName", 200), entry("alias", 200), entry("birthPlace", 100),
+            entry("motherMaidenName", 200), entry("occupation", 100), entry("sourceOfFundsOther", 100), entry("purposeOther", 100),
+            entry("riskReason", 500), entry("address.street", 200), entry("address.kelurahan", 100), entry("address.kecamatan", 100),
+            entry("address.city", 100), entry("address.province", 100), entry("currentAddress.street", 200),
+            entry("currentAddress.province", 100), entry("employer.name", 200), entry("employer.address", 300));
+
     @Test
-    void aBodyThatIsNotJsonIsRefusedWithoutRepeatingIt() throws Exception {
+    void textOfTheGreatestLengthIsKeptAndLongerTextIsRefusedByName() throws Exception {
+        for (var field : LONGEST.entrySet()) {
+            register(TELLER, body(withPath(field.getKey(), "x".repeat(field.getValue() + 1)))).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errors").value(hasKey("customer." + field.getKey())));
+        }
+        register(TELLER, body(withPath("email", "a@" + "contoh.".repeat(36) + "test"))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors").value(hasKey("customer.email")));
+
+        for (var field : LONGEST.entrySet()) {
+            cleanUp();
+            setUp();
+            registered(withPath(field.getKey(), "x".repeat(field.getValue())));
+            view(TELLER, FIRST).andExpect(jsonPath("$.customer." + field.getKey()).value("x".repeat(field.getValue())));
+        }
+    }
+
+    @Test
+    void anEmployerNeedsAName() throws Exception {
+        register(TELLER, body(with(person(1), "employer", Map.of("phone", "0210000000")))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors").value(hasKey("customer.employer.name")));
+    }
+
+    @Test
+    void namingOtherPeopleIsOptionalButMustBeByCifNumber() throws Exception {
+        register(TELLER, body(person(1), FIRST, "RAHASIA")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors").value(hasKey("differentFrom[1]")))
+                .andExpect(content().string(not(containsString("RAHASIA"))));
+
+        register(TELLER, CustomerTestData.JSON.writeValueAsString(Map.of("customer", person(1)))).andExpect(status().isAccepted());
+        register(TELLER, body(person(2)).replace("\"differentFrom\":[]", "\"differentFrom\":null")).andExpect(status().isAccepted());
+    }
+
+    @Test
+    void aBodyThatIsNotJsonIsRefusedWithoutRepeatingIt(CapturedOutput log) throws Exception {
         for (var body : List.of("RAHASIA", "", "null", "{\"customer\": null}")) {
             register(TELLER, body).andExpect(status().isBadRequest()).andExpect(content().string(not(containsString("RAHASIA"))));
         }
+        assertThat(log.getAll()).doesNotContain("RAHASIA");
     }
 
     @Test
@@ -217,7 +290,7 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
                 t.dsl().execute("select * from customer_counter where tenant_id = 'ujia' for update");
                 var approvals = List.of(first, second).stream().map(id -> executor.submit(
                         () -> act(SUPERVISOR, id, "approve").andReturn().getResponse().getStatus())).toList();
-                awaitTwoLockWaits();
+                awaitLockWaits(2);
                 return approvals;
             });
             return List.of(answers.get(0).get(30, TimeUnit.SECONDS), answers.get(1).get(30, TimeUnit.SECONDS));
@@ -226,14 +299,37 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         }
     }
 
-    void awaitTwoLockWaits() throws InterruptedException {
+    void awaitLockWaits(int waiting) throws InterruptedException {
         for (int i = 0; i < 200; i++) {
-            if ((Long) owner.fetchValue("select count(*) from pg_stat_activity where wait_event_type = 'Lock'") == 2) {
+            if ((Long) owner.fetchValue("select count(*) from pg_stat_activity where wait_event_type = 'Lock'") == waiting) {
                 return;
             }
             Thread.sleep(25);
         }
-        throw new AssertionError("the two approvals did not both wait");
+        throw new AssertionError("not " + waiting + " waiting for a lock");
+    }
+
+    /** The unique key catches what slips past the check, and the number that the approval took is used again. */
+    @Test
+    void aNikTakenDuringTheApprovalIsRefusedAndLeavesNoGapInTheNumbers() throws Exception {
+        registered(1);
+        long id = id(register(TELLER, body(person(2))));
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            var answer = owner.transactionResult(t -> {
+                t.dsl().execute("update customer set nik = ? where tenant_id = 'ujia'", nik(2));
+                var approval = executor.submit(() -> act(SUPERVISOR, id, "approve").andReturn().getResponse().getStatus());
+                awaitLockWaits(1);
+                return approval;
+            });
+            assertThat(answer.get(30, TimeUnit.SECONDS)).isEqualTo(409);
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(requestStatus(id)).isEqualTo("PENDING");
+
+        registered(3);
+        view(TELLER, SECOND).andExpect(jsonPath("$.customer.nik").value(nik(3)));
     }
 
     // R7: possible duplicates
@@ -343,6 +439,19 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         change(TELLER, SECOND, body(with(person(2), "fullName", "Nasabah Uji 1"), FIRST)).andExpect(status().isAccepted());
     }
 
+    @ParameterizedTest
+    @CsvSource({"fullName, Nasabah Uji 1", "motherMaidenName, Ibu Uji 1", "birthDate, 1985-03-02"})
+    void aChangeOfAnyIdentityFieldLooksForPossibleDuplicates(String field, String value) throws Exception {
+        registered(1);
+        // The same mother as customer 1, but not the same birth date; or the same birth date and nothing else.
+        var second = field.equals("birthDate") ? with(person(2), "birthDate", "1985-03-04", "motherMaidenName", "Ibu Uji 1") : person(2);
+        registered(second);
+
+        change(TELLER, SECOND, body(with(second, field, value))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.reason").value("POSSIBLE_DUPLICATE"))
+                .andExpect(jsonPath("$.existing[*].cifNumber").value(contains(FIRST)));
+    }
+
     @Test
     void knownPossibleDuplicatesAreNotRaisedAgainWhenTheIdentityStays() throws Exception {
         registered(1);
@@ -388,7 +497,60 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         assertThat(customers("ujia")).isOne();
     }
 
+    @Test
+    void approvingAChangeIs409WhenAPossibleDuplicateAppearedSince() throws Exception {
+        registered(1);
+        long id = id(change(TELLER, FIRST, body(with(person(1), "fullName", "Nasabah Uji 2"))));
+        registered(2);
+
+        act(SUPERVISOR, id, "approve").andExpect(status().isConflict());
+
+        assertThat(requestStatus(id)).isEqualTo("PENDING");
+        assertThat(column("full_name", FIRST)).isEqualTo("Nasabah Uji 1");
+    }
+
+    @Test
+    void approvingIs409WhenAnotherPossibleDuplicateAppearedThanTheOneNamed() throws Exception {
+        registered(1);
+        long id = id(register(TELLER, body(with(person(3), "motherMaidenName", "Ibu Uji 1"), FIRST)));
+        registered(with(person(2), "fullName", "Nasabah Uji 3"));
+
+        act(SUPERVISOR, id, "approve").andExpect(status().isConflict());
+
+        assertThat(requestStatus(id)).isEqualTo("PENDING");
+        assertThat(customers("ujia")).isEqualTo(2);
+    }
+
+    /** The data is valid when it is asked for, and not when it is approved: here because the customer is not 17 then. */
+    @Test
+    void approvingIs409WhenTheDataIsNotValidAnyMore() throws Exception {
+        registered(1);
+        long registration = id(register(TELLER, body(with(person(2), "birthDate", "2003-01-02"))));
+        long change = id(change(TELLER, FIRST, body(with(person(1), "birthDate", "2003-01-02"))));
+        owner.execute("update business_date set business_date = '2020-01-01' where tenant_id = 'ujia'");
+
+        for (long id : List.of(registration, change)) {
+            act(SUPERVISOR, id, "approve").andExpect(status().isConflict());
+            assertThat(requestStatus(id)).isEqualTo("PENDING");
+        }
+    }
+
     // R13: risk levels
+
+    @Test
+    void aNewReasonOrPepStatusAloneIsANewEntry() throws Exception {
+        var person = with(person(1), "riskLevel", "HIGH");
+        registered(person);
+        person.put("riskReason", "Alasan baru");
+        act(HQ, id(change(TELLER, FIRST, body(person))), "approve").andExpect(status().isOk());
+        view(TELLER, FIRST).andExpect(jsonPath("$.customer.riskReason").value("Alasan baru"));
+        person.put("pepStatus", "PEP");
+        act(HQ, id(change(TELLER, FIRST, body(person))), "approve").andExpect(status().isOk());
+
+        assertThat(owner.fetch("select sequence, level, reason, pep_status from customer_risk_level order by sequence")
+                .map(r -> r.intoList())).containsExactly(List.of(1, "HIGH", "Usaha kecil di pasar", "NONE"),
+                        List.of(2, "HIGH", "Alasan baru", "NONE"), List.of(3, "HIGH", "Alasan baru", "PEP"));
+    }
 
     @Test
     void everyRiskLevelIsKept() throws Exception {
@@ -453,13 +615,18 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         search(TELLER, Map.of("name", "nasabah"), "page", "1", "size", "2")
                 .andExpect(jsonPath("$.totalElements").value(3))
                 .andExpect(jsonPath("$.content[*].cifNumber").value(contains("0000000003")));
-        search(TELLER, Map.of("name", "nasabah"), "size", "101").andExpect(status().isBadRequest());
+        search(TELLER, Map.of("name", "nasabah")).andExpect(jsonPath("$.size").value(20)).andExpect(jsonPath("$.page").value(0));
+        search(TELLER, Map.of("name", "nasabah"), "size", "100").andExpect(status().isOk());
+        for (var refused : List.of(List.of("size", "101"), List.of("size", "0"), List.of("page", "-1"))) {
+            search(TELLER, Map.of("name", "nasabah"), refused.get(0), refused.get(1)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errors").value(hasKey(refused.get(0))));
+        }
     }
 
     @Test
     void aSearchNeedsACriterion() throws Exception {
         for (Map<String, Object> criteria : List.<Map<String, Object>>of(Map.of(), Map.of("birthDate", "1985-03-02"), Map.of("name", "  "),
-                Map.of("name", "na"), Map.of("nik", "123"), Map.of("cifNumber", "1"))) {
+                Map.of("name", "na"), Map.of("name", "nasabah", "birthDate", 5000), Map.of("nik", "123"), Map.of("cifNumber", "1"))) {
             search(TELLER, criteria).andExpect(status().isBadRequest());
         }
     }
@@ -482,6 +649,9 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
 
         assertThat(audited()).containsExactly(new Audited("CUSTOMER_CREATED", FIRST, "ujia.hq1", created),
                 new Audited("CUSTOMER_UPDATED", FIRST, "ujia.spv1", updated));
+        assertThat(owner.fetchSingle("select before::text, after->>'nik', after->>'fullName', after->>'homeBranchCode', after->>'riskLevel'"
+                + " from audit_record where action = 'CUSTOMER_CREATED'").intoList())
+                .containsExactly(null, nik(1), "Nasabah Uji 1", "002", "LOW");
         // R11: the earlier values stay readable.
         assertThat(owner.fetchSingle("select before->>'occupation', after->>'occupation', after->>'nik', after->>'homeBranchCode'"
                 + " from audit_record where action = 'CUSTOMER_UPDATED'").intoList()).containsExactly("Pedagang", "Guru", nik(1), "002");
