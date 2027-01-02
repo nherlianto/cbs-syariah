@@ -2,7 +2,7 @@
 
 From: intent.md (issue #53).
 
-The requirements assume the recommended option of each area of concern.
+The requirements follow the decisions recorded under Areas of concern.
 
 Terms used below, beyond `GLOSSARY.md`:
 
@@ -189,32 +189,32 @@ C1. **How much of tabungan wadiah comes now.** No document says which parts make
 - Option C: the same as A without screens. It is a smaller review, but nobody can use it from the browser.
 
 Owner: product
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C2. **How a DPS approval gets into the system.** A product may be used only after the DPS approves it. The DPS role exists, but no function uses it yet.
 - Option A (recommended): HQ enters the product with the number and date of the signed opinion, and a DPS member logs in and approves it. The system then proves that the DPS itself decided. Each BPRS needs at least one DPS member with a login.
 - Option B: HQ enters the opinion, and a second HQ staff member approves. DPS members need no login, but the system only holds HQ's word that the DPS agreed.
 
 Owner: sharia (DPS)
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C3. **Who approves an account for a high-risk customer.** HQ already approves every customer at HIGH when the CIF is registered or changed (#35, C4). Nothing says whether that covers their accounts.
 - Option A (recommended): HQ approves each account of a HIGH customer, and a SUPERVISOR or HQ the others. It follows the rule for the CIF, and looks again when the customer takes a product.
 - Option B: a SUPERVISOR may approve all accounts. It is faster for the branch, and relies on HQ's earlier approval of the customer.
 
 Owner: compliance
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C4. **Reversing a deposit that the customer has already withdrawn.** Say a teller books Rp 1,000,000 instead of Rp 100,000, and the customer withdraws Rp 500,000. Undoing the deposit would leave the account at minus Rp 500,000.
 - Option A (recommended): refuse the reversal, and nothing changes. The bank first settles with the customer, who pays the money back in, and then reverses. A wadiah balance stays what the bank holds for the customer and never turns into a debt.
 - Option B: allow a negative balance. The ledger is corrected at once, but the customer then owes the bank under no akad, and accounting needs a treatment for it that is not in the repository.
 
 Owner: accounting
-Decision: pending
+Decision: Option A (2027-01-02).
 
 C5. **Whether an account number may stand in an address.** Customer data never goes into a URL, and a CIF number is the only exception. Addresses end up in the browser's history and in server logs.
 - Option A (recommended): allow it, as for a CIF number. Alone it says nothing about the person, and opening it needs a login, the right branch and is audited.
 - Option B: keep it out. Accounts are then opened by CIF number and a position in the customer's list. It reveals less, but staff cannot open or share the address of one account by its number.
 
 Owner: security
-Decision: pending
+Decision: Option A (2027-01-02).
