@@ -64,7 +64,8 @@ class EodRunHandler implements ApprovalHandler {
         try {
             // The counter first and then the day, the order in which a posting uses them.
             ledger.awaitPostings();
-            startCheck.check(closingDay.lock(), businessDate, nextBusinessDate).ifPresent(replaced -> interrupt(replaced, checker));
+            var day = closingDay.lock();
+            startCheck.check(() -> day, businessDate, nextBusinessDate).ifPresent(replaced -> interrupt(replaced, checker));
         } catch (PostingsInProgressException e) {
             throw new ApprovalConflictException("POSTINGS_IN_PROGRESS", e.getMessage());
         } catch (PessimisticLockingFailureException e) {

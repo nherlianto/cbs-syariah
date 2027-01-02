@@ -13,7 +13,8 @@ public interface SubledgerTotals {
 
     /**
      * The sum of the current tenant's account balances in each home branch, read in the caller's
-     * transaction. A branch left out counts as zero.
+     * transaction. A branch left out counts as zero. An exception
+     * from here goes to the application log, so its text must not hold customer data.
      */
     List<BranchTotal> totals();
 }

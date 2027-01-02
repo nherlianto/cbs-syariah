@@ -65,8 +65,11 @@ class EodApiIntegrationTests extends EodTest {
         var token = TOKENS.platformOperatorBearer("platform.op1");
         for (var path : List.of("/api/eod", "/api/eod/runs")) {
             var answer = mvc.perform(get(path).header("Authorization", token)).andReturn().getResponse();
-            assertThat(answer.getStatus()).as(path).isIn(401, 403);
+            assertThat(answer.getStatus()).as(path).isEqualTo(403);
         }
+        mvc.perform(post("/api/eod/runs").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"businessDate\": \"2020-01-03\", \"nextBusinessDate\": \"2020-01-06\"}")).andExpect(status().isForbidden());
+        assertThat(requests()).isZero();
     }
 
     @Test
@@ -189,6 +192,8 @@ class EodApiIntegrationTests extends EodTest {
                 .andExpect(jsonPath("$.content[0].status").value("COMPLETED"))
                 .andExpect(jsonPath("$.totalElements").value(3));
         fetch(hq1(A), "/api/eod/runs?size=2&page=1").andExpect(jsonPath("$.content[*].id").value(contains(ids.get(2))));
+        fetch(hq1(A), "/api/eod/runs").andExpect(jsonPath("$.size").value(20));
+        fetch(hq1(A), "/api/eod/runs?size=100").andExpect(status().isOk());
         for (var bad : List.of("size=0", "size=101", "page=-1", "page=x")) {
             fetch(hq1(A), "/api/eod/runs?" + bad).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID"));
         }

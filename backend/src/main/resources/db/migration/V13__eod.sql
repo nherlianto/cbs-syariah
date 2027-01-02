@@ -92,6 +92,20 @@ create trigger eod_run_guard
     before update on eod_run
     for each row execute function eod_run_guard();
 
+-- Moving the date back would reopen the balances of a closed date.
+create function business_date_guard() returns trigger
+    language plpgsql
+as $$
+begin
+    raise exception 'The business date can only move forward, not from % to %', old.business_date, new.business_date
+        using errcode = 'check_violation';
+end
+$$;
+
+create trigger business_date_guard
+    before update on business_date
+    for each row when (new.business_date < old.business_date) execute function business_date_guard();
+
 create function gl_balance_snapshot_guard() returns trigger
     language plpgsql
     -- Temporary tables are searched last, so none can stand in for the real ones.

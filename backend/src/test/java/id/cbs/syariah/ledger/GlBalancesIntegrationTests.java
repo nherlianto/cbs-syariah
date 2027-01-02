@@ -110,6 +110,9 @@ class GlBalancesIntegrationTests extends GlBalancesTest {
             assertThatThrownBy(() -> owner.execute(sql)).as("owner: %s", sql)
                     .hasMessageContaining("only be written for the current business date");
         }
+        // Nor by making the closed date the current one again.
+        assertThatThrownBy(() -> inTransaction(() -> dsl.execute("update business_date set business_date = date '2020-01-03'")))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("only move forward");
         assertThat(snapshot(DAY_1)).isEqualTo(closed);
     }
 }

@@ -8,11 +8,14 @@ import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import id.cbs.syariah.approval.ApprovalConflictException;
 import id.cbs.syariah.approval.ApprovalRequest;
+import id.cbs.syariah.businessdate.ClosingDay;
 import id.cbs.syariah.ledger.PostingsHeldException;
 import id.cbs.syariah.security.SystemActor;
 import id.cbs.syariah.security.TenantScope;
 import id.cbs.syariah.shared.Money;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
@@ -20,9 +23,11 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 
 /** Issue #21, R3, R4, R9 to R11, R13 and R18: what a run does, and what it leaves when it goes wrong. */
 class EodRunIntegrationTests extends EodTest {
@@ -35,6 +40,15 @@ class EodRunIntegrationTests extends EodTest {
 
     @Autowired
     TenantScope tenantScope;
+
+    @Autowired
+    EodRuns runs;
+
+    @Autowired
+    ClosingDay closingDay;
+
+    @Autowired
+    DSLContext dsl;
 
     /** Lets a tenant's run stop in the middle of comparing the control accounts, until released. */
     CountDownLatch stopRunOf(String tenant, CountDownLatch reached) {
@@ -88,7 +102,7 @@ class EodRunIntegrationTests extends EodTest {
             throw new IllegalStateException("fails after starting");
         }))).hasMessage("fails after starting");
 
-        assertThat(locks()).isZero();
+        await().atMost(Duration.ofSeconds(5)).until(() -> locks() == 0);
         assertThat(held(A)).isFalse();
         assertThat(owner.fetchValue("select count(*) from eod_run where tenant_id = ?", A)).isEqualTo(0L);
         assertThat(owner.fetchValue("select count(*) from audit_record")).isEqualTo(0L);
@@ -107,7 +121,11 @@ class EodRunIntegrationTests extends EodTest {
         try (var pool = Executors.newFixedThreadPool(2)) {
             var viaApi = pool.submit(() -> {
                 gate.await();
-                return approve(hq2(A), request).andReturn().getResponse().getStatus() == 200;
+                var answer = approve(hq2(A), request).andReturn().getResponse();
+                if (answer.getStatus() != 200) {
+                    assertThat(answer.getContentAsString()).contains("EOD_ALREADY_RUNNING");
+                }
+                return answer.getStatus() == 200;
             });
             var direct = pool.submit(() -> {
                 gate.await();
@@ -117,7 +135,8 @@ class EodRunIntegrationTests extends EodTest {
                         return null;
                     }));
                     return true;
-                } catch (RuntimeException e) {
+                } catch (ApprovalConflictException e) {
+                    assertThat(e).hasFieldOrPropertyWithValue("code", "EOD_ALREADY_RUNNING");
                     return false;
                 }
             });
@@ -232,6 +251,7 @@ class EodRunIntegrationTests extends EodTest {
 
     @Test
     void aRunWhoseProcessDiedShowsAsInterruptedAndHoldsPostingsUntilItIsReplaced() throws Exception {
+        deposit(A, "k0", "002", "25");
         long dead = insertDeadRun(A);
 
         fetch(hq1(A), "/api/eod").andExpect(jsonPath("$.latestRun.status").value("INTERRUPTED"));
@@ -258,9 +278,10 @@ class EodRunIntegrationTests extends EodTest {
         int audited = owner.fetchCount(DSL.table("audit_record"));
 
         tenantScope.runAsSystem(A, SystemActor.EOD, () -> {
-            assertThatThrownBy(() -> steps.writeSnapshot(old)).isInstanceOf(EodStepFailedException.class);
-            assertThatThrownBy(() -> steps.compareControlAccounts(old)).isInstanceOf(EodStepFailedException.class);
-            assertThatThrownBy(() -> steps.advance(old, TUESDAY, 77)).isInstanceOf(EodStepFailedException.class);
+            assertThatThrownBy(() -> steps.writeSnapshot(old)).hasFieldOrPropertyWithValue("code", "STEP_FAILED");
+            // Were it to compare, this would be CONTROL_ACCOUNT_MISMATCH: Monday has no snapshot.
+            assertThatThrownBy(() -> steps.compareControlAccounts(old)).hasFieldOrPropertyWithValue("code", "STEP_FAILED");
+            assertThatThrownBy(() -> steps.advance(old, TUESDAY, 77)).hasFieldOrPropertyWithValue("code", "STEP_FAILED");
             owner.execute("update business_date set eod_running = true where tenant_id = ?", A);
             steps.fail(old, 77, new EodStepFailedException("STEP_FAILED", List.of()));
         });
@@ -287,6 +308,61 @@ class EodRunIntegrationTests extends EodTest {
 
         release.countDown();
         assertClosed(awaitEnd(run), A, FRIDAY, MONDAY);
+    }
+
+    /** A run that ends between reading its row and looking at its lock has ended, and was not interrupted. */
+    @Test
+    void aRunThatEndsWhileItIsLookedAtIsNotTakenForInterrupted() {
+        long run = insertDeadRun(A);
+        var endsNow = new RunLock(null, null) {
+            @Override
+            boolean isHeld(long id) {
+                owner.execute("update eod_run set status = 'COMPLETED', ended_at = now() where id = ? and status = 'RUNNING'", id);
+                owner.execute("update business_date set business_date = ?, eod_running = false where tenant_id = ?", MONDAY, A);
+                return false;
+            }
+        };
+
+        assertThatThrownBy(() -> callAs(hq1(A), () -> tx.execute(s ->
+                new EodStartCheck(runs, endsNow).check(closingDay::current, FRIDAY, MONDAY))))
+                .isInstanceOfSatisfying(EodConflictException.class,
+                        e -> assertThat(e.reason()).isEqualTo(EodConflictException.Reason.BUSINESS_DATE_CHANGED));
+        assertThat(statusOf(run)).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    void aRunThatEndsWhileItIsShownIsShownAsEnded() {
+        insertDeadRun(A);
+        var endsNow = new RunLock(null, null) {
+            @Override
+            boolean isHeld(long id) {
+                owner.execute("update eod_run set status = 'COMPLETED', ended_at = now() where id = ? and status = 'RUNNING'", id);
+                return false;
+            }
+        };
+        var requests = new EodRequests(closingDay, null, runs, endsNow, null, event -> {}, Clock.systemUTC());
+
+        EodOverview overview = callAs(hq1(A), () -> tx.execute(s -> requests.overview(hq1(A))));
+
+        assertThat(overview.latestRun().status()).isEqualTo(EodStatus.COMPLETED);
+    }
+
+    @Test
+    void theDatabaseKeepsEndedRunsAndControlAccountsAsTheyAre() throws Exception {
+        long run = close(A, FRIDAY, MONDAY).get("id", Long.class);
+        for (var sql : List.of(
+                "update eod_run set status = 'FAILED', failure_code = 'X' where id = " + run,
+                "update eod_run set business_date = date '2020-01-02'",
+                "delete from eod_run",
+                "update control_account set product = 'X'",
+                "insert into control_account (product, gl_account_code) values ('X', '101.01')",
+                "delete from control_account")) {
+            assertThatThrownBy(() -> callAs(hq1(A), () -> tx.execute(s -> dsl.execute(sql)))).as(sql)
+                    .isInstanceOf(DataAccessException.class);
+        }
+        assertThatThrownBy(() -> owner.execute("insert into eod_run (tenant_id, business_date, next_business_date, status,"
+                + " started_at, ended_at, approval_request_id) values (?, ?, ?, 'COMPLETED', now(), now(), 1)", A, FRIDAY, MONDAY))
+                .hasMessageContaining("eod_run_closed_once");
     }
 
     // R18

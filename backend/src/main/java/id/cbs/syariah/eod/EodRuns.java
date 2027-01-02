@@ -77,6 +77,10 @@ class EodRuns {
                 .execute();
     }
 
+    EodRun find(long id) {
+        return dsl.select(COLUMNS).from(EOD_RUN).where(ID.eq(id)).fetchSingle(EodRuns::toRun);
+    }
+
     Optional<EodRun> findLatest() {
         return dsl.select(COLUMNS).from(EOD_RUN).orderBy(ID.desc()).limit(1).fetchOptional(EodRuns::toRun);
     }

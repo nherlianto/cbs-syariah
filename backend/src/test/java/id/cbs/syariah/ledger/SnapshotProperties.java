@@ -104,7 +104,7 @@ class SnapshotProperties {
             }
             writeSnapshot();
             assertThat(snapshot(date)).isEqualTo(expected);
-            assertThat(expected.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("0");
+            assertThat(snapshot(date).values().stream().reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("0");
             var next = date.plusDays(day.daysToNext());
             inTransaction(() -> closingDay.advance(next));
             date = next;

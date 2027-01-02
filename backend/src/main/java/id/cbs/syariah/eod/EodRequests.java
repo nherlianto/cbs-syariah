@@ -43,7 +43,7 @@ class EodRequests {
     /** Makes the Approval Request and returns its id. Nothing starts until another HQ staff member approves it. */
     @Transactional
     long request(LocalDate businessDate, LocalDate nextBusinessDate, StaffUser maker) {
-        startCheck.check(closingDay.current(), businessDate, nextBusinessDate);
+        startCheck.check(closingDay::current, businessDate, nextBusinessDate);
         return approvals.request(new NewApprovalRequest(KIND, "BUSINESS_DATE", businessDate.toString(), null,
                 Map.of(BUSINESS_DATE, businessDate.toString()),
                 Map.of(BUSINESS_DATE, businessDate.toString(), NEXT_BUSINESS_DATE, nextBusinessDate.toString())), maker);
@@ -69,8 +69,14 @@ class EodRequests {
         return new EodRunPage(found.content().stream().map(this::asItIs).toList(), page, size, found.totalElements());
     }
 
+    /** The run with its real status: one that nobody works on any more is interrupted. */
     private EodRun asItIs(EodRun run) {
-        return run.status() == EodStatus.RUNNING && !runLock.isHeld(run.id()) ? run.interrupted() : run;
+        if (run.status() != EodStatus.RUNNING || runLock.isHeld(run.id())) {
+            return run;
+        }
+        // A run ends before it lets go of its lock, so this one may have ended since it was read.
+        var now = runs.find(run.id());
+        return now.status() == EodStatus.RUNNING ? now.interrupted() : now;
     }
 
     private void audit(String action, StaffUser actor, LocalDate businessDate, Map<String, Object> criteria) {

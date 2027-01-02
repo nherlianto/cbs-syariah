@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +32,9 @@ class PostingsHeldIntegrationTests extends EodTest {
 
     @Autowired
     TenantScope tenantScope;
+
+    @Autowired
+    DSLContext dsl;
 
     final ExecutorService pool = Executors.newFixedThreadPool(2);
 
@@ -80,6 +84,8 @@ class PostingsHeldIntegrationTests extends EodTest {
         hold(A);
 
         assertThatThrownBy(() -> callAs(teller(A), () -> tx.execute(s -> {
+            // Stands for the caller's subledger change: any row that the application may write.
+            dsl.execute("insert into branch (code, name) values ('009', 'Uji')");
             try {
                 ledger.post(posting("k1", "002", "10"));
             } catch (PostingsHeldException e) {
@@ -87,6 +93,7 @@ class PostingsHeldIntegrationTests extends EodTest {
             }
             return null;
         }))).isInstanceOf(UnexpectedRollbackException.class);
+        assertThat(owner.fetchValue("select count(*) from branch where tenant_id = ? and code = '009'", A)).isEqualTo(0L);
         assertThat(journals(A)).isZero();
     }
 

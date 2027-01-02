@@ -66,6 +66,14 @@ class EodTenantTests extends EodTest {
         int moved = callAs(hq1(B), () -> tx.execute(s ->
                 dsl.execute("update business_date set eod_running = true where tenant_id = 'ujea'")));
         assertThat(moved).isZero();
+        owner.execute("insert into eod_run (tenant_id, business_date, next_business_date, status, started_at, approval_request_id)"
+                + " values (?, ?, ?, 'RUNNING', now(), 1)", A, FRIDAY, MONDAY);
+        owner.execute("insert into gl_balance_snapshot (tenant_id, business_date, gl_account_code, branch_code, balance)"
+                + " values (?, ?, '210.01', '002', 1)", A, FRIDAY);
+        for (var sql : List.of("update eod_run set status = 'FAILED', failure_code = 'X', ended_at = now()", "delete from gl_balance_snapshot")) {
+            int changed = callAs(hq1(B), () -> tx.execute(s -> dsl.execute(sql)));
+            assertThat(changed).as(sql).isZero();
+        }
         assertThat(held(A)).isFalse();
     }
 

@@ -103,7 +103,8 @@ class EodSteps {
             transaction.executeWithoutResult(s -> work.run());
         } catch (EodStepFailedException e) {
             throw e;
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
+            // An Error too: Batch would store its message.
             log.error("A step of EOD run {} failed", runId, e);
             throw new EodStepFailedException(EodStepFailedException.STEP_FAILED, List.of());
         }

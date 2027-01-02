@@ -1,5 +1,7 @@
 package id.cbs.syariah.audit;
 
+import id.cbs.syariah.security.SystemActor;
+import java.util.Optional;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -23,6 +25,10 @@ class AuditRecordWriter {
     @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
     public void on(AuditableAction action) {
+        if (action.actorKind() == AuditableAction.ActorKind.SYSTEM
+                && !SystemActor.find().map(SystemActor::name).equals(Optional.of(action.username()))) {
+            throw new IllegalStateException("Only " + action.username() + " itself can be recorded as the one who acted");
+        }
         records.insert(action);
     }
 }
