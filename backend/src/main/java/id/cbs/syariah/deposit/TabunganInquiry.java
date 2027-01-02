@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -56,7 +57,8 @@ class TabunganInquiry {
     }
 
     /** The account with a page of its movements, or empty when there is none that the staff member may see. */
-    @Transactional
+    // One snapshot, so that the balance and the newest movement always agree.
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
     Optional<AccountView> view(String accountNumber, LocalDate from, LocalDate to, int page, int size, StaffUser actor) {
         context.requireInTheirTenant(actor);
         requireYear("from", from);

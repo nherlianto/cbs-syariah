@@ -75,6 +75,7 @@ class TabunganInquiryIntegrationTests extends TabunganTest {
         businessDate(A, DAY_3);
         deposit(teller(A), ACCOUNT, "3", "k4");
 
+        view("").andExpect(jsonPath("$.movements.size").value(20));
         view("?size=3").andExpect(jsonPath("$.movements.content[*].sequence").value(contains(4, 3, 2)))
                 .andExpect(jsonPath("$.movements.totalElements").value(4));
         view("?size=3&page=1").andExpect(jsonPath("$.movements.content[*].sequence").value(contains(1)))

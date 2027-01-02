@@ -2,6 +2,7 @@ package id.cbs.syariah.deposit;
 
 import static id.cbs.syariah.security.TestStaff.staff;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -82,6 +83,22 @@ class ProductApiIntegrationTests extends TabunganTest {
         body.put("minimumBalance", 0);
 
         approve(dps(A), id(ask(body))).andExpect(status().isOk());
+
+        var version = owner.fetchSingle("select * from tabungan_product_version where tenant_id = ? and product_code = 'NOL'", A);
+        assertThat(version.get("minimum_first_deposit")).hasToString("0.00");
+        assertThat(version.get("minimum_balance")).hasToString("0.00");
+        approve(supervisor(A), id(send(teller(A), "/api/tabungan", opening(CIF, "NOL")))).andExpect(status().isOk());
+        deposit(teller(A), ACCOUNT, "0.01", "k1");
+        withdraw(teller(A), ACCOUNT, "0.01", "k2");
+        assertThat(balance(A, ACCOUNT)).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void theOpinionMayBeDatedOnTheBusinessDate() throws Exception {
+        var body = product("CONTOH");
+        body.put("opinionDate", DAY_1.toString());
+
+        ask(body).andExpect(status().isAccepted());
     }
 
     @Test
@@ -159,6 +176,22 @@ class ProductApiIntegrationTests extends TabunganTest {
         approve(both, request).andExpect(status().isForbidden());
 
         assertThat(count("dps_approval", A)).isOne();
+    }
+
+    /** The DPS approval is written first, so a version that cannot be written must take it along. */
+    @Test
+    void theApprovalAndTheVersionAreRecordedTogetherOrNotAtAll() throws Exception {
+        long request = id(ask(product("CONTOH")));
+        owner.execute("alter table tabungan_product_version add constraint uji_version_refused check (product_code <> 'CONTOH')");
+        try {
+            assertThatThrownBy(() -> approve(dps(A), request)).rootCause().hasMessageContaining("uji_version_refused");
+        } finally {
+            owner.execute("alter table tabungan_product_version drop constraint uji_version_refused");
+        }
+
+        assertThat(count("dps_approval", A)).isOne();
+        assertThat(count("tabungan_product_version", A)).isOne();
+        assertThat(requestStatus(request)).isEqualTo("PENDING");
     }
 
     @Test

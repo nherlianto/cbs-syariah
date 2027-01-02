@@ -1,6 +1,7 @@
 package id.cbs.syariah.deposit;
 
 import static id.cbs.syariah.security.TestStaff.callAs;
+import static id.cbs.syariah.security.TestStaff.staff;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -8,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import id.cbs.syariah.ledger.Posting;
 import id.cbs.syariah.ledger.PostingAmount;
 import id.cbs.syariah.ledger.TransactionType;
+import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.shared.Money;
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -43,6 +45,15 @@ class TabunganReversalIntegrationTests extends TabunganTest {
         assertThat(undone.get("cash_branch_code")).isEqualTo("002");
         assertThat(undone.get("journal_number")).isNull();
         assertThat(controlAccount(A)).containsExactly("002 300.00");
+    }
+
+    @Test
+    void theReversalKeepsTheBranchWhereTheCashWasTaken() throws Exception {
+        long journal = deposit(staff(A, "ujta.teller3", "003", StaffRole.TELLER), ACCOUNT, "100", "k1").journalNumber();
+
+        approve(hq2(A), askedToReverse(A, journal)).andExpect(status().isOk());
+
+        assertThat(movements(A, ACCOUNT).getLast().get("cash_branch_code")).isEqualTo("003");
     }
 
     @Test

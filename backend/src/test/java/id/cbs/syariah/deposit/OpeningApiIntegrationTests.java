@@ -12,6 +12,7 @@ import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.shared.Money;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -117,6 +118,20 @@ class OpeningApiIntegrationTests extends TabunganTest {
         assertThat(count("tabungan_account", A)).isZero();
         approve(hq(A), request).andExpect(status().isOk());
         assertThat(count("tabungan_account", A)).isOne();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StaffRole.class, names = "PLATFORM_OPERATOR", mode = EnumSource.Mode.EXCLUDE)
+    void onlySupervisorsAndHqApproveAndOnlyHqAtHighRisk(StaffRole role) throws Exception {
+        long ordinary = id(ask(opening(CIF, "UJI")));
+        long high = id(ask(opening(HIGH, "UJI")));
+        var checker = staff(A, "ujta.orang", "002", role);
+        boolean approvesOrdinary = role == StaffRole.SUPERVISOR || role == StaffRole.HQ;
+
+        approve(checker, ordinary).andExpect(status().is(approvesOrdinary ? 200 : 403));
+        approve(checker, high).andExpect(status().is(role == StaffRole.HQ ? 200 : 403));
+
+        assertThat(count("tabungan_account", A)).isEqualTo(role == StaffRole.HQ ? 2 : approvesOrdinary ? 1 : 0);
     }
 
     @Test

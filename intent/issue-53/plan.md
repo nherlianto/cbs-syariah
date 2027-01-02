@@ -159,6 +159,6 @@ Backend tests are in `backend/src/test/java/id/cbs/syariah/deposit/` unless anot
 - `DpsApprovals.record` takes the Approval Request's id inside `NewDpsApproval` and not the request itself, so `shariagovernance` does not depend on `approval`.
 - There are no classes `ProductHandler` and `OpeningHandler`. `Products.activate` and `AccountOpening.open` apply the change, and `TabunganApprovalHandler` registers them for each `TabunganKind`, as `customer` does.
 - A field that a product does not have, such as a rate, is refused under the name `other`.
-- R16 is proven in `CashMovementIntegrationTests` and not in `eod`, because it needs an account.
+- R16 is proven in `CashMovementIntegrationTests` and not in `eod`, because it needs an account. Those tests set the date and EOD's flag themselves, at the moments that matter, instead of racing a real run.
 - The test product `PRODUK_UJI` is added by `LedgerTestData.testProduct`, only for the tests that need it.
 - The code was written in fewer, larger commits than the steps above, with most tests after the code they cover.

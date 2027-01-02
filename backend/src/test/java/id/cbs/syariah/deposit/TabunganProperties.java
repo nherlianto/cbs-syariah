@@ -9,6 +9,7 @@ import id.cbs.syariah.TestDatabase;
 import id.cbs.syariah.approval.ApprovalConflictException;
 import id.cbs.syariah.approval.ApprovalHandler;
 import id.cbs.syariah.approval.ApprovalRequest;
+import id.cbs.syariah.ledger.BranchTotal;
 import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
 import id.cbs.syariah.shared.Money;
@@ -17,6 +18,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -37,9 +39,12 @@ class TabunganProperties {
     static final String TENANT = "ujtp";
     static final StaffUser STAFF = staff(TENANT, "ujtp.hq", "001", StaffRole.HQ);
     static final List<String> BRANCHES = List.of("001", "002", "003");
+    /** The branch of each account: two share one. */
+    static final List<String> HOMES = List.of("001", "002", "002");
 
     static ConfigurableApplicationContext context;
     static TabunganCash cash;
+    static WadiahSubledger subledger;
     static ApprovalHandler reversals;
     static TransactionTemplate tx;
     static final DSLContext OWNER = TestDatabase.SHARED.owner();
@@ -51,6 +56,7 @@ class TabunganProperties {
         args.add("--server.port=0");
         context = new SpringApplicationBuilder(CbsSyariahApplication.class).run(args.toArray(String[]::new));
         cash = context.getBean(TabunganCash.class);
+        subledger = context.getBean(WadiahSubledger.class);
         tx = context.getBean(TransactionTemplate.class);
         reversals = context.getBeansOfType(ApprovalHandler.class).values().stream()
                 .filter(h -> h.kind().equals("JOURNAL_REVERSAL")).findFirst().orElseThrow();
@@ -65,16 +71,16 @@ class TabunganProperties {
         }
     }
 
-    /** One account in each branch, of a product that asks for 100 first and 20 to remain. */
+    /** Three accounts of a product that asks for 100 first and 20 to remain. */
     @BeforeTry
     void threeAccounts() {
         TabunganTestData.reset(TENANT);
         TabunganTestData.tenant(TENANT, LocalDate.of(2020, 1, 1));
         TabunganTestData.product(TENANT, "UJI", 1, "100", "20");
-        for (int i = 0; i < BRANCHES.size(); i++) {
+        for (int i = 0; i < HOMES.size(); i++) {
             OWNER.execute("insert into tabungan_account (tenant_id, account_number, cif_number, product_code, product_version, branch_code,"
                     + " opened_on, balance, akad_confirmed, maker, checker, approval_request_id, created_at) values (?, ?, '0000000001', 'UJI',"
-                    + " 1, ?, date '2020-01-01', 0, true, 'uji.1', 'uji.2', 1, now())", TENANT, AccountNumbers.of(i + 1), BRANCHES.get(i));
+                    + " 1, ?, date '2020-01-01', 0, true, 'uji.1', 'uji.2', 1, now())", TENANT, AccountNumbers.of(i + 1), HOMES.get(i));
         }
     }
 
@@ -111,16 +117,24 @@ class TabunganProperties {
             apply(steps.get(i), "k" + i, model);
         }
 
-        for (int i = 0; i < BRANCHES.size(); i++) {
+        for (int i = 0; i < HOMES.size(); i++) {
             var account = OWNER.fetchSingle("select a.balance, (select coalesce(sum(m.amount), 0) from tabungan_movement m"
                     + " where m.tenant_id = a.tenant_id and m.account_number = a.account_number) as moved,"
                     + " (select coalesce(min(m.balance_after), 0) from tabungan_movement m"
                     + " where m.tenant_id = a.tenant_id and m.account_number = a.account_number) as lowest"
-                    + " from tabungan_account a where a.tenant_id = ? and a.branch_code = ?", TENANT, BRANCHES.get(i));
+                    + " from tabungan_account a where a.tenant_id = ? and a.account_number = ?", TENANT, AccountNumbers.of(i + 1));
             var balance = account.get("balance", BigDecimal.class);
             assertThat(balance).isEqualByComparingTo(model.balances[i]).isEqualByComparingTo(account.get("moved", BigDecimal.class));
             assertThat(account.get("lowest", BigDecimal.class)).isNotNegative();
-            assertThat(controlAccount(BRANCHES.get(i))).isEqualByComparingTo(balance);
+        }
+        List<BranchTotal> totals = callAs(STAFF, () -> tx.execute(s -> subledger.totals()));
+        for (var branch : BRANCHES) {
+            var expected = IntStream.range(0, HOMES.size()).filter(i -> HOMES.get(i).equals(branch)).mapToObj(i -> model.balances[i])
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            assertThat(controlAccount(branch)).isEqualByComparingTo(expected);
+            // What EOD compares with the control account.
+            assertThat(totals.stream().filter(t -> t.branchCode().equals(branch)).map(t -> t.total().amount()).reduce(BigDecimal.ZERO, BigDecimal::add))
+                    .isEqualByComparingTo(expected);
         }
     }
 
@@ -131,7 +145,7 @@ class TabunganProperties {
             }
             return;
         }
-        int account = step.target() % BRANCHES.size();
+        int account = step.target() % HOMES.size();
         boolean deposit = step.kind() == Kind.DEPOSIT;
         var amount = deposit ? step.amount() : step.amount().negate();
         var balance = model.balances[account].add(amount);

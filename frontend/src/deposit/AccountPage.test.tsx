@@ -28,6 +28,7 @@ test('shows the balance, the terms and every movement', async () => {
     expect(main).toHaveTextContent(text)
   }
   const rows = within(screen.getByRole('columnheader', { name: 'Jenis' }).closest('table')!).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').map((c) => c.textContent))
+  expect(rows.map((cells) => cells[2])).toEqual(Array(3).fill(expect.stringMatching(/\d{2}[.:]\d{2}/)))
   expect(rows.map((cells) => cells.filter((_, i) => i !== 2))).toEqual([
     ['3', '6 Januari 2020', 'Pembalikan mutasi no. 1', '003', '—', 'ujia.teller9', 'Rp-1.500.000,50', 'Rp1.100.000,25'],
     ['2', '3 Januari 2020', 'Penarikan tunai', '002', '12', 'ujia.teller9', 'Rp-400.000,25', 'Rp2.600.000,75'],
@@ -41,6 +42,8 @@ test('offers nothing that moves cash', async () => {
   await shows('Tidak ada mutasi.')
   const names = within(document.querySelector('main')!).getAllByRole('button').map((b) => b.textContent)
   expect(names.filter((name) => name)).toEqual(['Tampilkan'])
+  const links = within(document.querySelector('main')!).getAllByRole('link').map((a) => a.textContent)
+  expect(links).toEqual(['Ke data nasabah'])
 })
 
 test('limits the movements by date and goes through the pages', async () => {

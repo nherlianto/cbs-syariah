@@ -83,12 +83,14 @@ class TabunganTenantTests extends TabunganTest {
     void withoutATenantEveryCallFails() {
         var movement = new CashMovement(ACCOUNT, Money.of(100), "002", "k1");
         List<Runnable> calls = List.of(() -> cash.deposit(movement), () -> cash.withdraw(movement), () -> subledger.totals(),
-                () -> products.inForce(), () -> dpsApprovals.find(1));
+                () -> products.inForce(), () -> dpsApprovals.find(1),
+                () -> dpsApprovals.record(new NewDpsApproval("UJI", "1", "Fatwa", "Opini", DAY_1, 1), dps(A)),
+                () -> subledger.undo(null));
         for (var call : calls) {
             assertThatThrownBy(() -> tx.execute(s -> {
                 call.run();
                 return null;
-            })).isInstanceOf(IllegalStateException.class);
+            })).isInstanceOf(IllegalStateException.class).hasMessage("The transaction has no tenant");
         }
     }
 
@@ -96,11 +98,11 @@ class TabunganTenantTests extends TabunganTest {
     @Test
     void aDpsApprovalIsRecordedOnlyForADpsMemberOfTheTenant() {
         var approval = new NewDpsApproval("UJI", "1", "Fatwa", "Opini", DAY_1, 1);
-        assertThatThrownBy(() -> callAs(hq(A), () -> tx.execute(s -> dpsApprovals.record(approval, hq(A))))).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> callAs(hq(A), () -> tx.execute(s -> dpsApprovals.record(approval, hq(A)))))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("Only a DPS member");
         assertThatThrownBy(() -> callAs(hq(A), () -> tx.execute(s -> dpsApprovals.record(approval, dps(B))))).isInstanceOf(IllegalStateException.class);
         assertThat(count("dps_approval", A)).isOne();
 
-        assertThat(dps(A).hasRole(StaffRole.DPS)).isTrue();
         long id = callAs(dps(A), () -> tx.execute(s -> dpsApprovals.record(approval, dps(A))));
         Optional<DpsApproval> own = callAs(dps(A), () -> tx.execute(s -> dpsApprovals.find(id)));
         Optional<DpsApproval> others = callAs(dps(B), () -> tx.execute(s -> dpsApprovals.find(id)));

@@ -2,8 +2,10 @@ package id.cbs.syariah.deposit;
 
 import id.cbs.syariah.deposit.MovementRefusedException.Code;
 import id.cbs.syariah.ledger.Ledger;
+import id.cbs.syariah.ledger.PostedJournal;
 import id.cbs.syariah.ledger.Posting;
 import id.cbs.syariah.ledger.PostingAmount;
+import id.cbs.syariah.ledger.PostingRejectedException;
 import id.cbs.syariah.ledger.TransactionType;
 import id.cbs.syariah.security.CurrentStaff;
 import id.cbs.syariah.shared.Money;
@@ -59,7 +61,16 @@ class CashMovements implements TabunganCash {
         var balance = account.balance().plus(amount);
         requireAllowed(account, type, asked.amount(), balance);
 
-        var posted = ledger.post(posting(asked, account, type));
+        PostedJournal posted;
+        try {
+            posted = ledger.post(posting(asked, account, type));
+        } catch (PostingRejectedException e) {
+            // Another account's movement may have taken the key while this one waited for the ledger's counter.
+            if (movements.findByKey(asked.idempotencyKey()).isPresent()) {
+                throw new MovementRefusedException(Code.IDEMPOTENCY_KEY_REUSED);
+            }
+            throw e;
+        }
         if (posted.alreadyPosted()) {
             throw new IllegalStateException("Journal " + posted.number() + " was posted without its movement");
         }

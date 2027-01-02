@@ -7,7 +7,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import id.cbs.syariah.deposit.MovementRefusedException.Code;
+import id.cbs.syariah.ledger.Ledger;
+import id.cbs.syariah.ledger.Posting;
+import id.cbs.syariah.ledger.PostingAmount;
 import id.cbs.syariah.ledger.PostingsHeldException;
+import id.cbs.syariah.ledger.TransactionType;
 import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
 import id.cbs.syariah.shared.Money;
@@ -24,6 +28,7 @@ import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.UnexpectedRollbackException;
 
@@ -32,6 +37,18 @@ class CashMovementIntegrationTests extends TabunganTest {
 
     /** Works in another branch than the account's. */
     static final StaffUser TELLER_003 = staff(A, "ujta.teller3", "003", StaffRole.TELLER);
+
+    @Autowired
+    JooqAccounts accounts;
+
+    @Autowired
+    JooqMovements jooqMovements;
+
+    @Autowired
+    JooqProducts products;
+
+    @Autowired
+    TabunganContext context;
 
     final ExecutorService pool = Executors.newFixedThreadPool(2);
 
@@ -222,6 +239,39 @@ class CashMovementIntegrationTests extends TabunganTest {
         assertThat(balance(A, ACCOUNT)).isEqualByComparingTo("100");
     }
 
+    @Test
+    void theSameKeyOnTwoAccountsAtOnceMovesMoneyOnOne() throws Exception {
+        open(A, HIGH);
+
+        int refused = 0;
+        for (var future : atOnce(List.of(() -> deposit(teller(A), ACCOUNT, "100", "k1"), () -> deposit(teller(A), ACCOUNT_2, "100", "k1")))) {
+            try {
+                future.get(20, TimeUnit.SECONDS);
+            } catch (ExecutionException e) {
+                assertThat(e.getCause()).isInstanceOfSatisfying(MovementRefusedException.class,
+                        r -> assertThat(r.code()).isEqualTo(Code.IDEMPOTENCY_KEY_REUSED));
+                refused++;
+            }
+        }
+
+        assertThat(refused).isOne();
+        assertThat(count("journal", A)).isOne();
+        assertThat(balance(A, ACCOUNT).add(balance(A, ACCOUNT_2))).isEqualByComparingTo("100");
+    }
+
+    /** A journal that someone posted around this module is never taken for a movement already made. */
+    @Test
+    void aJournalWithoutItsMovementIsAnError() {
+        callAs(teller(A), () -> tx.execute(s -> ledger.post(new Posting(TransactionType.TABUNGAN_CASH_DEPOSIT, "TABUNGAN_WADIAH", "k1", ACCOUNT,
+                List.of(new PostingAmount("CASH", "002", Money.of(100)), new PostingAmount("CUSTOMER_ACCOUNT", "002", Money.of(100)))))));
+
+        assertThatThrownBy(() -> deposit(teller(A), ACCOUNT, "100", "k1")).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("without its movement");
+
+        assertThat(count("tabungan_movement", A)).isZero();
+        assertThat(balance(A, ACCOUNT)).isEqualByComparingTo("0");
+    }
+
     // R15
 
     @Test
@@ -267,6 +317,21 @@ class CashMovementIntegrationTests extends TabunganTest {
             return started;
         });
         waiting.get(20, TimeUnit.SECONDS);
+
+        assertThat(owner.fetchSingle("select business_date from journal where tenant_id = ?", A).get(0, LocalDate.class)).isEqualTo(DAY_2);
+        assertThat(movements(A, ACCOUNT).getFirst().get("business_date", LocalDate.class)).isEqualTo(DAY_2);
+    }
+
+    /** The date moves after this module's last look and before the ledger holds its counter. */
+    @Test
+    void theDateIsReadOnlyOnceTheLedgerHoldsIt() {
+        Ledger late = posting -> {
+            businessDate(A, DAY_2);
+            return ledger.post(posting);
+        };
+        var movesLate = new CashMovements(accounts, jooqMovements, products, late, context);
+
+        callAs(teller(A), () -> tx.execute(s -> movesLate.deposit(new CashMovement(ACCOUNT, Money.of(100), "002", "k1"))));
 
         assertThat(owner.fetchSingle("select business_date from journal where tenant_id = ?", A).get(0, LocalDate.class)).isEqualTo(DAY_2);
         assertThat(movements(A, ACCOUNT).getFirst().get("business_date", LocalDate.class)).isEqualTo(DAY_2);

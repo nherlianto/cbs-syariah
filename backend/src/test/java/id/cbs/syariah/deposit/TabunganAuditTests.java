@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.math.BigDecimal;
+import java.util.List;
 import org.jooq.Record;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.ResultActions;
@@ -56,6 +58,12 @@ class TabunganAuditTests extends TabunganTest {
         assertRecorded("TABUNGAN_DEPOSITED", "ujta.teller", "002", "TABUNGAN", ACCOUNT, null);
         assertRecorded("TABUNGAN_WITHDRAWN", "ujta.teller", "002", "TABUNGAN", ACCOUNT, null);
         assertThat(after("TABUNGAN_WITHDRAWN", "$.journalNumber")).isEqualTo(2);
+        for (var expected : List.of(List.of("TABUNGAN_DEPOSITED", "100", "100"), List.of("TABUNGAN_WITHDRAWN", "30", "70"))) {
+            var action = expected.getFirst();
+            assertThat(new BigDecimal(after(action, "$.amount").toString())).isEqualByComparingTo(expected.get(1));
+            assertThat(new BigDecimal(after(action, "$.balance").toString())).isEqualByComparingTo(expected.get(2));
+            assertThat(after(action, "$.cashBranchCode")).isEqualTo("002");
+        }
 
         fetch(supervisor(A), "/api/tabungan?cifNumber=" + CIF).andExpect(status().isOk());
         assertRecorded("TABUNGAN_LISTED", "ujta.spv", "002", "CUSTOMER", CIF, null);

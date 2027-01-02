@@ -44,6 +44,12 @@ test('shows the product\'s terms, and sends once a product is chosen and the aka
   expect(api.to(OPEN).map((c) => c.body)).toEqual([{ cifNumber: '0000000001', productCode: 'UJI', akadConfirmed: true }])
 })
 
+test('products that cannot be loaded are told as such', async () => {
+  await open(PATH, staff(['TELLER']), { [VIEW]: { body: customer() }, [PRODUCTS]: { status: 500 } })
+  await shows(/Server sedang bermasalah/)
+  expect(screen.queryByRole('button', { name: 'Kirim untuk disetujui' })).not.toBeInTheDocument()
+})
+
 test('the confirmation alone is not enough', async () => {
   await form()
   await confirm()

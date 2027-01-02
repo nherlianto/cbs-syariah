@@ -34,25 +34,27 @@ class TabunganEodScenarioTests extends TabunganTest {
     void threeBusinessDatesWithAReversalOfAnEarlierDatesDeposit() throws Exception {
         var account = open(A, CIF);
         var other = open(A, OTHER);
+        var second = open(A, HIGH);
 
-        // Friday: each branch's own customers, and cash for branch 002 taken in by branch 003.
+        // Friday: two customers of branch 002 and one of 001, and cash for branch 002 taken in by branch 003.
         long wrong = deposit(teller(A), account, "1000", "k1").journalNumber();
         deposit(staff(A, "ujta.teller3", "003", StaffRole.TELLER), account, "250.50", "k2");
         deposit(teller(A), other, "100", "k3");
+        deposit(teller(A), second, "500", "k6");
         assertCompleted(close(A, DAY_1, DAY_2), DAY_2);
-        assertThat(snapshot(DAY_1)).containsExactly("001 100.00", "002 1250.50");
+        assertThat(snapshot(DAY_1)).containsExactly("001 100.00", "002 1750.50");
 
         // Monday: Friday's first deposit was a mistake.
         withdraw(teller(A), account, "50.50", "k4");
         approve(hq2(A), askedToReverse(A, wrong)).andExpect(status().isOk());
         assertCompleted(close(A, DAY_2, DAY_3), DAY_3);
-        assertThat(snapshot(DAY_1)).containsExactly("001 100.00", "002 1250.50");
-        assertThat(snapshot(DAY_2)).containsExactly("001 100.00", "002 200.00");
+        assertThat(snapshot(DAY_1)).containsExactly("001 100.00", "002 1750.50");
+        assertThat(snapshot(DAY_2)).containsExactly("001 100.00", "002 700.00");
 
         // Tuesday: one movement.
         withdraw(teller(A), other, "80", "k5");
         assertCompleted(close(A, DAY_3, DAY_3.plusDays(1)), DAY_3.plusDays(1));
-        assertThat(snapshot(DAY_3)).containsExactly("001 20.00", "002 200.00");
+        assertThat(snapshot(DAY_3)).containsExactly("001 20.00", "002 700.00");
 
         assertThat(balance(A, account)).isEqualByComparingTo("200");
         assertThat(movements(A, account)).extracting(m -> m.get("business_date").toString() + " " + m.get("balance_after")).containsExactly(
