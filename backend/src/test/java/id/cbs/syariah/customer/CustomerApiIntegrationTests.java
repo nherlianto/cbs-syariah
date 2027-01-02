@@ -500,7 +500,9 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
         registered(1);
         long registration = id(register(TELLER, body(with(person(2), "birthDate", "2003-01-02"))));
         long change = id(change(TELLER, FIRST, body(with(person(1), "birthDate", "2003-01-02"))));
-        owner.execute("update business_date set business_date = '2020-01-01' where tenant_id = 'ujia'");
+        // Arranged as a new row: the database refuses to move a date back (issue #21).
+        owner.execute("delete from business_date where tenant_id = 'ujia'");
+        owner.execute("insert into business_date (tenant_id, business_date) values ('ujia', date '2020-01-01')");
 
         for (long id : List.of(registration, change)) {
             act(SUPERVISOR, id, "approve").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NO_LONGER_VALID"));

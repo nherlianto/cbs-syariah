@@ -72,7 +72,7 @@ ADR 0006, 0008, 0011 and 0013, and `CLAUDE.md`, as the spec lists. `CLAUDE.md` a
 - The sweep is an interface of its own, `ApprovalSweep`, and not a method of `Approvals`: the approval handlers are beans that `Approvals` needs, and EOD's handler would have needed `Approvals` back. For the same reason the checks before a start are in `EodStartCheck`.
 - A start that waits ten seconds for a run which looks dead but is still working answers `EOD_ALREADY_RUNNING`.
 - The code was written in fewer, larger commits than the steps below, with most tests after the code they cover.
-- The database also refuses to move a business date back, because that would reopen a closed date's snapshot (R15).
+- The database also refuses to move a business date back, because that would reopen a closed date's snapshot (R15). Two customer tests arranged an earlier date with an update; they now replace the row, with the same assertions.
 - The audit log refuses a record in the name of a System Actor from a thread that does not act as it.
 - R13 is proven in parts, not in one sequence: the lock of a working run is cut, and a replacement is refused while a step is at work; a run left by a dead process is replaced; and a replaced run that wakes up changes nothing. A working run whose lock connection breaks does show as interrupted, as listed under Risks.
 - If recording a failure fails too, as in a database outage, the run stays `RUNNING` without a lock. It shows as interrupted, and HQ runs the date again.
