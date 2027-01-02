@@ -1,0 +1,324 @@
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, test, vi } from 'vitest'
+import { open } from '../test/app.tsx'
+import { approval, customer, page, person, staff } from '../test/data.ts'
+import { choose, shows } from '../test/fields.ts'
+import type { Approval } from './kinds.ts'
+
+const LIST = 'GET /api/approvals'
+const inbox = (role: string, content: Approval[], routes = {}) =>
+  open('/approvals', staff([role]), { [LIST]: { body: page(content) }, ...routes })
+const openRequest = async (id = 41) => userEvent.click(await screen.findByRole('button', { name: `Buka permintaan ${id}` }))
+const press = (name: string) => userEvent.click(screen.getByRole('button', { name }))
+const offered = () =>
+  ['Setujui', 'Tolak', 'Tarik permintaan', 'Perbaiki dan kirim ulang'].filter((name) => screen.queryByRole('button', { name }))
+
+const staffUpdate = approval({
+  id: 42,
+  kind: 'STAFF_MEMBER_UPDATE',
+  subjectType: 'STAFF_MEMBER',
+  subjectId: 'ujia.staf',
+  before: { id: 9, username: 'ujia.staf', fullName: 'Nama Lama', email: 'lama@contoh.test', branchCode: '001', status: 'ACTIVE' },
+  after: { id: 9, username: 'ujia.staf', fullName: 'Nama Baru', email: 'lama@contoh.test', branchCode: '002', status: 'ACTIVE' },
+})
+const before = { homeBranchCode: '002', ...person() }
+const customerUpdate = (changes: Partial<ReturnType<typeof person>> = { occupation: 'Guru' }, old = {}) =>
+  approval({
+    id: 43,
+    kind: 'CUSTOMER_UPDATE',
+    subjectId: '0000000001',
+    before: { ...before, ...old },
+    after: { ...before, ...changes, nikFitsBirthDateAndGender: true, differentFrom: [] },
+  })
+const unknown = approval({ id: 44, kind: 'JURNAL_BALIK', subjectType: 'JOURNAL', subjectId: 'J1', after: { alasan: 'salah', rinci: { nilai: 5 } } })
+
+describe('the lists', () => {
+  test.each([
+    ['SUPERVISOR', 'Perlu saya periksa'],
+    ['HQ', 'Perlu saya periksa'],
+    ['TELLER', 'Permintaan saya'],
+    ['ACCOUNTING', 'Permintaan saya'],
+  ])('%s starts at "%s"', async (role, tab) => {
+    await inbox(role, [])
+    expect(screen.getByRole('tab', { name: tab, selected: true })).toBeVisible()
+  })
+
+  test('ask the server for each list by itself', async () => {
+    const api = await inbox('SUPERVISOR', [])
+    await screen.findByText('Tidak ada permintaan yang menunggu Anda.')
+    expect(api.to(LIST).map((c) => c.query.toString())).toEqual(['list=TO_CHECK&page=0&size=20&status=PENDING'])
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Permintaan saya' }))
+    await waitFor(() => expect(api.to(LIST)).toHaveLength(2))
+    expect(api.to(LIST)[1].query.toString()).toBe('list=MADE_BY_ME&page=0&size=20')
+    await choose('Status', 'Ditolak')
+    await waitFor(() => expect(api.to(LIST)).toHaveLength(3))
+    expect(api.to(LIST)[2].query.get('status')).toBe('REJECTED')
+  })
+
+  test('have pages', async () => {
+    const api = await open('/approvals', staff(['HQ']), { [LIST]: { body: page([approval()], 21) } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Halaman 2' }))
+    await waitFor(() => expect(api.to(LIST).at(-1)!.query.get('page')).toBe('1'))
+  })
+
+  test('show what a request is, and never a NIK or a way to decide', async () => {
+    await inbox('HQ', [approval(), staffUpdate, customerUpdate(), unknown])
+    await screen.findByText('Pendaftaran nasabah')
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Jenis', 'Atas nama', 'Pembuat', 'Dibuat', 'Batas keputusan', 'Status', '',
+    ])
+    const rows = screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').map((c) => c.textContent))
+    expect(rows.map((cells) => [cells[0], cells[1]])).toEqual([
+      ['Pendaftaran nasabah', 'Nasabah Uji'],
+      ['Perubahan data staf', 'Nama Lama'],
+      ['Perubahan data nasabah', 'Nasabah Uji (CIF 0000000001)'],
+      ['JURNAL_BALIK', '—'],
+    ])
+    expect(rows[0].slice(2, 6)).toEqual(['ujia.teller9', expect.stringContaining('2 Jan 2020'), '9 Januari 2020', 'Menunggu'])
+    expect(document.body).not.toHaveTextContent('0001010203850001')
+    expect(offered()).toEqual([])
+  })
+
+  test('load when opened and when asked, and never by themselves', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const api = await inbox('HQ', [approval()])
+    await screen.findByText('Pendaftaran nasabah')
+    await act(() => vi.advanceTimersByTimeAsync(10 * 60_000))
+    act(() => void window.dispatchEvent(new Event('focus')))
+    expect(api.to(LIST)).toHaveLength(1)
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await user.click(screen.getByRole('button', { name: /Muat ulang/ }))
+    await waitFor(() => expect(api.to(LIST)).toHaveLength(2))
+  })
+
+  test('a failure is shown, and can be tried again', async () => {
+    await open('/approvals', staff(['HQ']), { [LIST]: [{ status: 500 }, { body: page([approval()]) }] })
+    await shows(/Server sedang bermasalah/)
+    await userEvent.click(screen.getByRole('button', { name: /Muat ulang/ }))
+    await shows('Pendaftaran nasabah')
+  })
+})
+
+describe('an opened request', () => {
+  test('of a registration shows every value, also one that has no label yet', async () => {
+    await inbox('HQ', [approval({ after: { ...approval().after, hobi: 'Memancing' } })])
+    await openRequest()
+    const shown = document.querySelector('main')!.textContent
+    for (const text of [
+      'ujia.teller9', '9 Januari 2020', '0001010203850001', 'Nasabah Uji', 'Alias Uji', '2 Maret 1985', 'Tempat Uji', 'Laki-laki',
+      'Kawin', 'Indonesia', 'Ibu Uji', 'Jalan KTP 1', 'Jalan Tinggal 2', '080000000001', 'nasabah@contoh.test', 'Pedagang', 'Toko Uji',
+      'Pasar Uji', '0210000000', 'Sewa rumah', 'Rp60.000.000,50', 'Rp250.000.000,00', 'Biaya umrah', 'Bukan PEP', 'Rendah',
+      'Usaha kecil di pasar', 'hobiMemancing',
+    ]) {
+      expect(shown).toContain(text)
+    }
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  const values = () =>
+    screen
+      .getAllByRole('row')
+      .map((r) => within(r).queryAllByRole('cell').map((c) => c.textContent))
+      .filter((cells) => cells.length === 4)
+
+  test('of a customer\'s change shows before and after, with the differences marked', async () => {
+    await inbox('HQ', [customerUpdate({ occupation: 'Guru', employer: null })])
+    await openRequest(43)
+    const rows = values()
+    expect(rows).toContainEqual(['NIK', '0001010203850001', '0001010203850001', ''])
+    expect(rows.filter((cells) => cells[3] === 'Berubah')).toEqual([
+      ['Pekerjaan', 'Pedagang', 'Guru', 'Berubah'],
+      ['Nama tempat kerja', 'Toko Uji', '—', 'Berubah'],
+      ['Alamat tempat kerja', 'Pasar Uji', '—', 'Berubah'],
+      ['Telepon tempat kerja', '0210000000', '—', 'Berubah'],
+    ])
+  })
+
+  test('of a staff member shows before and after', async () => {
+    await inbox('HQ', [staffUpdate])
+    await openRequest(42)
+    expect(values()).toEqual([
+      ['Nomor staf', '9', '9', ''],
+      ['Nama pengguna', 'ujia.staf', 'ujia.staf', ''],
+      ['Nama lengkap', 'Nama Lama', 'Nama Baru', 'Berubah'],
+      ['Email', 'lama@contoh.test', 'lama@contoh.test', ''],
+      ['Kantor cabang', '001', '002', 'Berubah'],
+      ['Status', 'Aktif', 'Aktif', ''],
+    ])
+    expect(offered()).toEqual(['Setujui', 'Tolak'])
+  })
+
+  test('of an unknown kind can be read and not decided', async () => {
+    await inbox('HQ', [unknown])
+    await openRequest(44)
+    expect(screen.getByRole('alert')).toHaveTextContent('hanya dapat dibaca')
+    const shown = document.querySelector('main')!.textContent
+    expect(shown).toContain('alasansalah')
+    expect(shown).toContain('rinci.nilai5')
+    expect(offered()).toEqual([])
+  })
+
+  test.each<[string, Approval, RegExp]>([
+    ['a NIK that does not fit', approval({ after: { ...approval().after, nikFitsBirthDateAndGender: false } }), /^NIK tidak sesuai/],
+    ['possible duplicates', approval({ after: { ...approval().after, differentFrom: ['0000000005', '0000000006'] } }), /CIF 0000000005, 0000000006\.$/],
+    ['a high risk', approval({ kind: 'CUSTOMER_CREATE_HIGH_RISK', after: { ...approval().after, riskLevel: 'HIGH' } }), /^Tingkat risiko nasabah ini tinggi\.$/],
+    ['a risk that was high', { ...customerUpdate({ riskLevel: 'LOW' }, { riskLevel: 'HIGH' }), id: 41 }, /tinggi sebelum perubahan ini/],
+    ['an approval that failed', approval({ lastError: 'KEYCLOAK_UNAVAILABLE', lastErrorAt: '2020-01-02T03:04:05Z' }), /^Persetujuan terakhir gagal/],
+  ])('warns of %s, and of nothing else', async (_, request, text) => {
+    await inbox('HQ', [request])
+    await openRequest()
+    const alerts = screen.getAllByRole('alert')
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0].textContent).toMatch(text)
+  })
+})
+
+describe('deciding', () => {
+  const APPROVE = 'POST /api/approvals/41/approve'
+  const REJECT = 'POST /api/approvals/41/reject'
+  const WITHDRAW = 'POST /api/approvals/41/withdraw'
+
+  test('approving asks first, and then shows what it became', async () => {
+    const done = approval({ status: 'APPROVED', decidedBy: 'ujia.saya', decidedAt: '2020-01-02T04:00:00Z' })
+    const api = await inbox('SUPERVISOR', [approval(), staffUpdate], { [APPROVE]: { body: done } })
+    await openRequest()
+    await press('Setujui')
+    await press('Batal')
+    expect(api.to(APPROVE)).toHaveLength(0)
+    await press('Setujui')
+    expect(screen.getByRole('dialog')).toHaveTextContent('Pendaftaran nasabah atas nama Nasabah Uji langsung berlaku.')
+    await press('Ya, setujui')
+    await shows('Disetujui')
+    expect(document.querySelector('main')).toHaveTextContent('Diputuskan olehujia.saya')
+    expect(offered()).toEqual([])
+
+    // It waits for nobody any more, and is gone from the list without another listing.
+    await press('Kembali ke daftar')
+    expect(screen.queryByText('Pendaftaran nasabah')).not.toBeInTheDocument()
+    expect(screen.getByText('Perubahan data staf')).toBeVisible()
+    expect(api.to(LIST)).toHaveLength(1)
+  })
+
+  test('rejecting needs a reason of 1 to 500 characters, sent as one line', async () => {
+    const api = await inbox('SUPERVISOR', [approval()], {
+      [REJECT]: { body: approval({ status: 'REJECTED', decidedBy: 'ujia.saya', reason: 'Nama salah. Cek KTP.' }) },
+    })
+    await openRequest()
+    await press('Tolak')
+    const confirm = screen.getByRole('button', { name: 'Ya, tolak' })
+    const reason = screen.getByLabelText(/Alasan penolakan/)
+    const type = async (text: string) => {
+      await userEvent.clear(reason)
+      await userEvent.click(reason)
+      await userEvent.paste(text)
+    }
+    expect(confirm).toBeDisabled()
+    await type('   ')
+    expect(confirm).toBeDisabled()
+    await type('x'.repeat(501))
+    expect(confirm).toBeDisabled()
+    await type('x'.repeat(500))
+    expect(confirm).toBeEnabled()
+    await type('x')
+    expect(confirm).toBeEnabled()
+    await type(' Nama salah.\nCek KTP. ')
+    await userEvent.click(confirm)
+    await shows('Ditolak')
+    expect(api.to(REJECT)[0].body).toEqual({ reason: 'Nama salah. Cek KTP.' })
+  })
+
+  test('the maker can only withdraw, after confirming', async () => {
+    const mine = approval({ maker: 'ujia.saya' })
+    const api = await inbox('HQ', [mine], { [WITHDRAW]: { body: { ...mine, status: 'WITHDRAWN' } } })
+    await openRequest()
+    expect(offered()).toEqual(['Tarik permintaan'])
+    await press('Tarik permintaan')
+    expect(api.to(WITHDRAW)).toHaveLength(0)
+    await press('Ya, tarik')
+    await shows('Ditarik')
+    expect(offered()).toEqual(['Perbaiki dan kirim ulang'])
+  })
+
+  test.each(['APPROVED', 'REJECTED', 'WITHDRAWN', 'EXPIRED'] as const)('a request that is %s cannot be decided', async (status) => {
+    await inbox('HQ', [approval({ status })])
+    await openRequest()
+    expect(offered()).toEqual([])
+  })
+
+  test.each([
+    ['APPROVED', 'sudah disetujui', 'Disetujui'],
+    ['REJECTED', 'sudah ditolak', 'Ditolak'],
+    ['WITHDRAWN', 'sudah ditarik', 'Ditarik'],
+    ['EXPIRED', 'sudah kedaluwarsa', 'Kedaluwarsa'],
+  ])('refused because it is already %s: says so and shows that', async (requestStatus, text, label) => {
+    await inbox('HQ', [approval()], { [APPROVE]: { status: 409, body: { code: 'NOT_PENDING', requestStatus, status: 409 } } })
+    await openRequest()
+    await press('Setujui')
+    await press('Ya, setujui')
+    await shows(new RegExp(text))
+    expect(screen.getByText(label)).toBeVisible()
+    expect(offered()).toEqual([])
+  })
+
+  test.each([
+    [409, 'RECORD_CHANGED', /telah berubah sejak/],
+    [409, 'NO_LONGER_VALID', /tidak memenuhi syarat/],
+    [409, 'NIK_TAKEN', /NIK ini sudah dimiliki/],
+    [409, 'POSSIBLE_DUPLICATE', /mungkin orang yang sama/],
+    [409, 'USERNAME_TAKEN', /Nama pengguna ini sudah dipakai/],
+    [409, 'EMAIL_TAKEN', /Email ini sudah dipakai/],
+    [403, 'NOT_ALLOWED', /tidak berwenang/],
+    [404, 'NOT_FOUND', /tidak ditemukan/],
+    [502, 'OTHER_SYSTEM_FAILED', /Tidak ada yang berubah.*Aman untuk menyetujuinya lagi/],
+  ])('%i %s has its own text, and the request stays as it is', async (status, code, text) => {
+    await inbox('HQ', [approval()], { [APPROVE]: { status, body: { code, detail: 'English text' } } })
+    await openRequest()
+    await press('Setujui')
+    await press('Ya, setujui')
+    await shows(text)
+    expect(document.body).not.toHaveTextContent('English text')
+    expect(screen.getByText('Menunggu')).toBeVisible()
+    expect(offered()).toEqual(['Setujui', 'Tolak'])
+  })
+})
+
+describe('correcting', () => {
+  test.each(['REJECTED', 'WITHDRAWN', 'EXPIRED'] as const)('a registration of one\'s own that was %s fills in the form', async (status) => {
+    const reason = status === 'REJECTED' ? 'Nama salah' : null
+    const api = await inbox('TELLER', [approval({ maker: 'ujia.saya', status, reason })], {
+      'POST /api/customers': { status: 202, body: { approvalRequestId: 90 } },
+    })
+    await openRequest()
+    await press('Perbaiki dan kirim ulang')
+    expect(await screen.findByLabelText('Nama lengkap')).toHaveValue('Nasabah Uji')
+    expect(screen.getByText(/Diisi dari permintaan nomor 41/)).toBeVisible()
+    expect(screen.queryByText('Alasan penolakan: Nama salah') !== null).toBe(status === 'REJECTED')
+    await press('Kirim untuk disetujui')
+    await shows(/Permintaan nomor 90/)
+    expect(api.to('POST /api/customers')[0].body).toEqual({ customer: person(), differentFrom: [] })
+  })
+
+  test.each<[string, Partial<Approval>]>([
+    ['someone else\'s', { status: 'REJECTED' }],
+    ['one that was approved', { maker: 'ujia.saya', status: 'APPROVED' }],
+    ['a change', { ...customerUpdate(), id: 41, maker: 'ujia.saya', status: 'REJECTED' }],
+  ])('is not offered for %s', async (_, changes) => {
+    await inbox('TELLER', [approval(changes)])
+    await openRequest()
+    expect(offered()).toEqual([])
+  })
+
+  test('is used once: the form is empty the next time', async () => {
+    await inbox('TELLER', [approval({ maker: 'ujia.saya', status: 'REJECTED' })], {
+      'GET /api/customers/0000000001': { body: customer() },
+    })
+    await openRequest()
+    await press('Perbaiki dan kirim ulang')
+    await screen.findByText(/Diisi dari permintaan/)
+    await userEvent.click(screen.getByRole('link', { name: 'Cari nasabah' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Daftarkan nasabah' }))
+    expect(await screen.findByLabelText('NIK')).toHaveValue('')
+  })
+})

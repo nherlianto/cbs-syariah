@@ -1,0 +1,84 @@
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test } from 'vitest'
+import App from '../App.tsx'
+import { open } from '../test/app.tsx'
+import { auth, authChanged } from '../test/auth.ts'
+import { backend } from '../test/backend.ts'
+import { page, staff } from '../test/data.ts'
+
+test('someone who is not logged in gets the login screen, in Indonesian', async () => {
+  Object.assign(auth, { isAuthenticated: false, user: undefined })
+  render(<App />)
+  expect(screen.getByText('Back office untuk staf bank')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Masuk' }))
+  expect(auth.signinRedirect).toHaveBeenCalledOnce()
+})
+
+test('coming back from a logout for inactivity says why', () => {
+  Object.assign(auth, { isAuthenticated: false, user: undefined })
+  window.history.replaceState(null, '', '/?keluar=tidak-aktif')
+  render(<App />)
+  expect(screen.getByText(/tidak ada aktivitas selama 15 menit/)).toBeVisible()
+})
+
+test('a login in progress is shown as such', () => {
+  Object.assign(auth, { isAuthenticated: false, isLoading: true })
+  render(<App />)
+  expect(screen.getByText('Memproses…')).toBeInTheDocument()
+})
+
+test('a login that failed can be tried again, without the error text of Keycloak', async () => {
+  Object.assign(auth, { isAuthenticated: false, error: new Error('invalid_grant') })
+  render(<App />)
+  expect(screen.getByText('Gagal masuk')).toBeVisible()
+  expect(document.body).not.toHaveTextContent('invalid_grant')
+  await userEvent.click(screen.getByRole('button', { name: 'Coba lagi' }))
+  expect(auth.signinRedirect).toHaveBeenCalledOnce()
+})
+
+test('a renewal that fails in the background keeps the screen', async () => {
+  auth.error = new Error('renewal failed')
+  await open('/customers', staff(['TELLER']))
+  expect(screen.getByRole('heading', { name: 'Cari nasabah' })).toBeVisible()
+})
+
+test('a 401 ends the session and says so', async () => {
+  await open('/approvals', staff(['HQ']), { 'GET /api/approvals': { status: 401, body: '' } })
+  expect(await screen.findByText('Sesi Anda telah berakhir. Silakan masuk lagi.')).toBeVisible()
+  expect(auth.removeUser).toHaveBeenCalledOnce()
+  await userEvent.click(screen.getByRole('button', { name: 'Masuk' }))
+  expect(auth.signinRedirect).toHaveBeenCalledOnce()
+})
+
+test.each([
+  [401, /belum disiapkan untuk back office/],
+  [403, 'Operator platform tidak memakai back office.'],
+  [500, 'Server sedang bermasalah. Silakan coba lagi.'],
+])('when the staff member cannot be loaded (%i), it says why and can be tried again', async (status, text) => {
+  const api = backend({
+    'GET /api/me': [{ status, body: { detail: 'English text' } }, { body: staff(['DPS']) }],
+    'GET /api/approvals': { body: page([]) },
+  })
+  render(<App />)
+  expect(await screen.findByText(text)).toBeVisible()
+  expect(document.body).not.toHaveTextContent('English text')
+  await userEvent.click(screen.getByRole('button', { name: 'Coba lagi' }))
+  expect(await screen.findByRole('menu')).toBeVisible()
+  expect(api.to('GET /api/me')).toHaveLength(2)
+})
+
+test('a renewed token is used, and loads nothing again', async () => {
+  const api = await open('/customers', staff(['TELLER']), {
+    'POST /api/customers/search': { body: page([]) },
+  })
+  auth.user = { access_token: 'token-2' }
+  act(authChanged)
+  await userEvent.type(screen.getByLabelText('Huruf awal nama'), 'Nasabah')
+  await userEvent.click(screen.getByRole('button', { name: 'Cari' }))
+  await screen.findByText(/Tidak ada nasabah yang cocok/)
+  expect(api.calls.map((c) => [c.path, c.token])).toEqual([
+    ['/api/me', 'Bearer token-1'],
+    ['/api/customers/search', 'Bearer token-2'],
+  ])
+})

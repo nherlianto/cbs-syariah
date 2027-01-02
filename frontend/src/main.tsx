@@ -4,14 +4,11 @@ import { AuthProvider } from 'react-oidc-context'
 import './index.css'
 import App from './App.tsx'
 import { oidcConfig } from './auth/oidcConfig.ts'
-import { RequireLogin } from './auth/RequireLogin.tsx'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AuthProvider {...oidcConfig}>
-      <RequireLogin>
-        <App />
-      </RequireLogin>
+      <App />
     </AuthProvider>
   </StrictMode>,
 )
