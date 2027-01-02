@@ -123,3 +123,14 @@ test('coming back with the Back button after logging out does not say that it fa
   await act(async () => {})
   expect(screen.queryByText(/mungkin belum keluar/)).not.toBeInTheDocument()
 })
+
+test('logging in waits until logging out has ended', async () => {
+  let answer: (value: null) => void = () => {}
+  auth.signoutRedirect = vi.fn(() => new Promise<null>((resolve) => (answer = resolve)))
+  await open('/customers', staff(['TELLER']))
+  await userEvent.click(screen.getByRole('button', { name: 'Keluar' }))
+  expect(await screen.findByRole('button', { name: 'Masuk' })).toBeDisabled()
+  await vi.waitFor(() => expect(auth.signoutRedirect).toHaveBeenCalledOnce())
+  await act(async () => answer(null))
+  expect(screen.getByRole('button', { name: 'Masuk' })).toBeEnabled()
+})

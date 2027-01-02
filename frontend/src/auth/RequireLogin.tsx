@@ -20,6 +20,7 @@ export function RequireLogin({ children }: { children: ReactNode }) {
   const auth = useAuth()
   const [ended, setEnded] = useState<{ reason: EndReason; inOtherTab: boolean } | null>(null)
   const [logoutFailed, setLogoutFailed] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
   const end = useCallback((reason: EndReason) => setEnded((current) => current ?? { reason, inOtherTab: false }), [])
   const session = useMemo(() => ({ end }), [end])
   const { removeUser, signoutRedirect, isAuthenticated } = auth
@@ -54,14 +55,15 @@ export function RequireLogin({ children }: { children: ReactNode }) {
       setLogoutFailed(true)
       await removeUser()
     }
-    void logOut()
+    setLoggingOut(true)
+    void logOut().finally(() => setLoggingOut(false))
     // Once per ending: the functions are the same ones throughout.
     // eslint-disable-next-line react/exhaustive-deps
   }, [ended])
 
   if (ended) {
     const message = ended.inOtherTab && ended.reason === 'logout' ? 'Sesi Anda diakhiri di tab lain.' : END_MESSAGES[ended.reason]
-    return <LoginCard message={message} warning={logoutFailed ? STILL_LOGGED_IN : null} />
+    return <LoginCard message={message} warning={logoutFailed ? STILL_LOGGED_IN : null} busy={loggingOut} />
   }
 
   if (auth.activeNavigator || (auth.isLoading && !auth.isAuthenticated)) {
@@ -92,7 +94,8 @@ export function RequireLogin({ children }: { children: ReactNode }) {
   return <SessionContext value={session}>{children}</SessionContext>
 }
 
-function LoginCard({ message, warning }: { message: string | null; warning?: string | null }) {
+/** `busy`: the logout is still on its way, and logging in now would abandon it. */
+function LoginCard({ message, warning, busy }: { message: string | null; warning?: string | null; busy?: boolean }) {
   const auth = useAuth()
   const [failed, setFailed] = useState(false)
   const logIn = async () => {
@@ -110,7 +113,7 @@ function LoginCard({ message, warning }: { message: string | null; warning?: str
         {failed && (
           <Alert type="error" title="Layanan login tidak dapat dihubungi. Silakan coba lagi." style={{ marginBottom: 16, textAlign: 'left' }} />
         )}
-        <Button type="primary" size="large" block onClick={() => void logIn()}>
+        <Button type="primary" size="large" block disabled={busy} onClick={() => void logIn()}>
           Masuk
         </Button>
       </Card>
