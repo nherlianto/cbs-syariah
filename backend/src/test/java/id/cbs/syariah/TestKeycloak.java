@@ -248,6 +248,12 @@ public final class TestKeycloak {
         return JsonPath.read(body, "$.Text");
     }
 
+    /** The HTML body of a caught message, which most mail programs show. */
+    public String messageHtml(String messageId) {
+        String body = http.get().uri(mailpitUrl() + "/api/v1/message/{id}", messageId).retrieve().body(String.class);
+        return JsonPath.read(body, "$.HTML");
+    }
+
     public void deleteMessages() {
         http.delete().uri(mailpitUrl() + "/api/v1/messages").retrieve().toBodilessEntity();
     }

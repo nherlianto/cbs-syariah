@@ -96,7 +96,7 @@ test('logging in again says so when Keycloak cannot be reached', async () => {
 })
 
 test.each([
-  ['logout', 'Anda sudah keluar di tab lain.'],
+  ['logout', 'Sesi Anda diakhiri di tab lain.'],
   ['idle', /tidak ada aktivitas selama 15 menit/],
 ])('a session that ended in another tab (%s) clears this one, which leaves Keycloak to that tab', async (reason, text) => {
   await open('/customers', staff(['TELLER']))
@@ -113,4 +113,13 @@ test('logging out here is told to the other tabs', async () => {
   await open('/customers', staff(['TELLER']))
   await userEvent.click(screen.getByRole('button', { name: 'Keluar' }))
   await vi.waitFor(() => expect(heard).toHaveBeenCalledExactlyOnceWith('logout'))
+})
+
+test('coming back with the Back button after logging out does not say that it failed', async () => {
+  auth.signoutRedirect = vi.fn(async () => undefined) as never
+  await open('/customers', staff(['TELLER']))
+  await userEvent.click(screen.getByRole('button', { name: 'Keluar' }))
+  await vi.waitFor(() => expect(auth.signoutRedirect).toHaveBeenCalledOnce())
+  await act(async () => {})
+  expect(screen.queryByText(/mungkin belum keluar/)).not.toBeInTheDocument()
 })

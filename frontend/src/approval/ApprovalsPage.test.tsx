@@ -280,6 +280,17 @@ describe('deciding', () => {
       confirm.click()
     })
     await waitFor(() => expect(api.to(APPROVE)).toHaveLength(1))
+    // Nor can it be left before the answer: the list would not know what became of it.
+    expect(screen.getByRole('button', { name: 'Batal' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Kembali ke daftar', hidden: true })).toBeDisabled()
+  })
+
+  test('an empty page whose count has not caught up yet goes back too', async () => {
+    const api = await inbox('SUPERVISOR', [], {
+      [LIST]: [{ body: page([staffUpdate], 21) }, { body: page([], 21) }, { body: page([staffUpdate], 20) }],
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'Halaman 2' }))
+    await waitFor(() => expect(api.to(LIST).map((c) => c.query.get('page'))).toEqual(['0', '1', '0']))
   })
 
   test('rejecting needs a reason of 1 to 500 characters, sent as one line', async () => {

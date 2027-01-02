@@ -1,6 +1,7 @@
 import { Alert, Button, Card, Result, Spin, Typography } from 'antd'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useAuth } from 'react-oidc-context'
+import { keycloakAnswers } from './keycloak.ts'
 import { SESSION_CHANNEL, SessionContext, type EndReason } from './session.ts'
 
 /** In the address after Keycloak sends back someone who was logged out for inactivity. */
@@ -43,17 +44,23 @@ export function RequireLogin({ children }: { children: ReactNode }) {
     channel.postMessage(ended.reason)
     channel.close()
     const home = `${window.location.origin}/`
-    // This leaves the page. It only returns when Keycloak could not be reached, and never throws.
-    void signoutRedirect({ post_logout_redirect_uri: ended.reason === 'idle' ? home + IDLE_RETURN : home }).then(() => {
+    const logOut = async () => {
+      if (await keycloakAnswers()) {
+        // This leaves the page. A failure is answered with null, and never thrown. Anything else means
+        // that the browser's Back button brought the page back.
+        const left = await signoutRedirect({ post_logout_redirect_uri: ended.reason === 'idle' ? home + IDLE_RETURN : home })
+        if ((left as unknown) !== null) return
+      }
       setLogoutFailed(true)
-      return removeUser()
-    })
+      await removeUser()
+    }
+    void logOut()
     // Once per ending: the functions are the same ones throughout.
     // eslint-disable-next-line react/exhaustive-deps
   }, [ended])
 
   if (ended) {
-    const message = ended.inOtherTab && ended.reason === 'logout' ? 'Anda sudah keluar di tab lain.' : END_MESSAGES[ended.reason]
+    const message = ended.inOtherTab && ended.reason === 'logout' ? 'Sesi Anda diakhiri di tab lain.' : END_MESSAGES[ended.reason]
     return <LoginCard message={message} warning={logoutFailed ? STILL_LOGGED_IN : null} />
   }
 
@@ -88,11 +95,10 @@ export function RequireLogin({ children }: { children: ReactNode }) {
 function LoginCard({ message, warning }: { message: string | null; warning?: string | null }) {
   const auth = useAuth()
   const [failed, setFailed] = useState(false)
-  // Like logging out: it leaves the page, and only returns when that failed.
   const logIn = async () => {
     setFailed(false)
-    await auth.signinRedirect()
-    setFailed(true)
+    const left = await auth.signinRedirect()
+    if ((left as unknown) === null) setFailed(true)
   }
   return (
     <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>

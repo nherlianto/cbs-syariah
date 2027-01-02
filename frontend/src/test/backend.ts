@@ -6,6 +6,13 @@ type Handler = Answer | ((call: Call) => Answer | Promise<Answer>)
 
 let unexpected: string[] = []
 
+const KEYCLOAK = '/realms/cbs/.well-known/openid-configuration'
+/** What Keycloak itself answers; it is no call of the backend. */
+export const keycloak = { up: true }
+
+/** For tests that open no backend: only Keycloak answers. */
+export const onlyKeycloak = () => backend({})
+
 /** Run after every test. */
 export function expectNoUnexpectedCalls() {
   const found = unexpected
@@ -21,6 +28,7 @@ export function backend(routes: Record<string, Handler | Handler[]>) {
   const calls: Call[] = []
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const { pathname, searchParams } = new URL(url, 'http://localhost')
+    if (pathname === KEYCLOAK) return new Response('{}', { status: keycloak.up ? 200 : 503 })
     const call: Call = {
       method: init.method ?? 'GET',
       path: pathname,

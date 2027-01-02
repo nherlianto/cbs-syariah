@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import App from '../App.tsx'
 import { auth, unreachable } from '../test/auth.ts'
-import { backend } from '../test/backend.ts'
+import { backend, keycloak } from '../test/backend.ts'
 import { FakeChannel } from '../test/channel.ts'
 import { staff } from '../test/data.ts'
 import { IdleLogout } from './IdleLogout.tsx'
@@ -98,8 +98,11 @@ test('a tab that is shown again after the limit logs out at once', async () => {
   expect(loggedOut()).toBe(true)
 })
 
-test('when Keycloak cannot be reached, the login is dropped and the screen cleared', async () => {
-  auth.signoutRedirect = vi.fn(unreachable)
+test.each([
+  ['does not answer', () => void (keycloak.up = false)],
+  ['fails while logging out', () => void (auth.signoutRedirect = vi.fn(unreachable))],
+])('when Keycloak %s, the login is dropped, the screen cleared and the open session told', async (_, fail) => {
+  fail()
   open()
   await pass(15 * MINUTE)
   expect(loggedOut()).toBe(true)
@@ -124,4 +127,11 @@ test('the whole application is logged out, and a half-filled form does not ask t
   expect(screen.getByText(/tidak ada aktivitas selama 15 menit/)).toBeVisible()
   expect(screen.queryByLabelText('Nama lengkap')).not.toBeInTheDocument()
   expect(askedOnLeaving).toBe(false)
+})
+
+test('nobody is sent to a Keycloak that does not answer', async () => {
+  keycloak.up = false
+  open()
+  await pass(15 * MINUTE)
+  expect(auth.signoutRedirect).not.toHaveBeenCalled()
 })

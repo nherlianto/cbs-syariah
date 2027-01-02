@@ -3,8 +3,10 @@ import type { AuthProviderProps } from 'react-oidc-context'
 
 const origin = window.location.origin
 
+export const authority = import.meta.env.VITE_OIDC_AUTHORITY ?? 'http://localhost:8180/realms/cbs'
+
 export const oidcConfig: AuthProviderProps = {
-  authority: import.meta.env.VITE_OIDC_AUTHORITY ?? 'http://localhost:8180/realms/cbs',
+  authority,
   client_id: import.meta.env.VITE_OIDC_CLIENT_ID ?? 'cbs-backoffice',
   redirect_uri: `${origin}/`,
   post_logout_redirect_uri: `${origin}/`,

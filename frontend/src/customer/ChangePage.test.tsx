@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { open } from '../test/app.tsx'
 import { customer, person, staff } from '../test/data.ts'
 import { choose, fill, send, shows } from '../test/fields.ts'
@@ -39,9 +39,11 @@ test('lists what will change, and sends the whole record after that', async () =
 })
 
 test('cannot be sent without a change', async () => {
+  const toTop = vi.spyOn(window, 'scrollTo')
   const api = await change()
   await review()
   await shows('Belum ada data yang diubah.')
+  expect(toTop).toHaveBeenCalledOnce()
   fill('Pekerjaan', ' Pedagang ')
   await review()
   await shows('Belum ada data yang diubah.')

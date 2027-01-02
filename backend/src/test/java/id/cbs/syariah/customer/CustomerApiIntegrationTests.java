@@ -623,6 +623,8 @@ class CustomerApiIntegrationTests extends CustomerApiTest {
             search(TELLER, Map.of("name", "nasabah"), refused.get(0), refused.get(1)).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.errors").value(hasKey(refused.get(0))));
         }
+        search(TELLER, Map.of("name", "nasabah"), "page", "abc").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID"));
     }
 
     @Test

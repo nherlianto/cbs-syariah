@@ -56,7 +56,7 @@ function Inbox({ list }: { list: List }) {
       .then((answer) => {
         // The last page is gone once everything on it has been decided.
         if (answer.content.length === 0 && page > 0) {
-          setPage(Math.max(0, Math.ceil(answer.totalElements / PAGE_SIZE) - 1))
+          setPage(Math.max(0, Math.min(page, Math.ceil(answer.totalElements / PAGE_SIZE)) - 1))
           return
         }
         setResult(answer)

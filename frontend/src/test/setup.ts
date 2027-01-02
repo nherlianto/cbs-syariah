@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach, beforeEach, expect, vi } from 'vitest'
 import { resetAuth } from './auth.ts'
-import { expectNoUnexpectedCalls } from './backend.ts'
+import { expectNoUnexpectedCalls, keycloak, onlyKeycloak } from './backend.ts'
 import { FakeChannel, resetChannels } from './channel.ts'
 
 vi.mock('react-oidc-context', async () => {
@@ -39,6 +39,8 @@ beforeEach(() => {
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string) => void stored.push(key))
   resetAuth()
   resetChannels()
+  keycloak.up = true
+  onlyKeycloak()
   vi.stubGlobal('BroadcastChannel', FakeChannel)
   window.history.replaceState(null, '', '/')
 })

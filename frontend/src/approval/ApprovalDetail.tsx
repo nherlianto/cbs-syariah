@@ -82,7 +82,7 @@ export function ApprovalDetail({
   return (
     <>
       <p>
-        <Button type="link" style={{ padding: 0 }} onClick={onClose}>
+        <Button type="link" style={{ padding: 0 }} onClick={onClose} disabled={sending}>
           Kembali ke daftar
         </Button>
       </p>
@@ -154,7 +154,9 @@ export function ApprovalDetail({
         confirmLoading={sending}
         okButtonProps={{ danger: asking === 'reject', disabled: asking === 'reject' && !reasonFits }}
         onOk={() => asking && void decide(asking)}
-        onCancel={() => setAsking(null)}
+        // The list has to know what became of the request before it is shown again.
+        cancelButtonProps={{ disabled: sending }}
+        onCancel={() => !sending && setAsking(null)}
       >
         {asking === 'approve' && `${kind?.label} atas nama ${subjectOf(approval)} langsung berlaku.`}
         {asking === 'withdraw' && 'Permintaan yang ditarik tidak dapat diputuskan lagi.'}
