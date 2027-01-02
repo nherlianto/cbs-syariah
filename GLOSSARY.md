@@ -211,6 +211,24 @@ _Avoid_: owner branch, opening branch
 **NIK** (Nomor Induk Kependudukan):
 The national identity number; unique per individual CIF.
 
+**Entity** (Badan Usaha):
+A customer that is an organisation with its own legal form, such as a PT, CV, koperasi or yayasan; a usaha dagang is not one, because its owner registers as an individual.
+_Avoid_: company, corporate, organisation
+
+**Beneficial Owner** (Pemilik Manfaat):
+The person who in the end owns, controls or benefits from an entity; always a person, never another entity.
+_Avoid_: shareholder (an owner of any share, however small), ultimate owner
+
+**Representative** (Wakil):
+A person who may act for an entity towards the bank, by position or by power of attorney.
+_Avoid_: agent, signatory
+
+**NPWP** (Nomor Pokok Wajib Pajak):
+The 16-digit tax number; unique per entity CIF.
+
+**NIB** (Nomor Induk Berusaha):
+The business identification number that serves as an entity's basic business licence.
+
 **DTTOT** (Daftar Terduga Teroris dan Organisasi Teroris):
 The official list of designated terrorists and terrorist organisations that every CIF is screened against.
 _Avoid_: blacklist, sanctions list
