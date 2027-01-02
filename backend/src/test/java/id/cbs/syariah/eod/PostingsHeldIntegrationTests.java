@@ -134,7 +134,7 @@ class PostingsHeldIntegrationTests extends EodTest {
         askedToReverse(A, other);
         approve(hq2(A), request).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POSTINGS_HELD"));
         assertThat(journals(A)).isEqualTo(2);
-        assertThat(wadiah.balances.get(A)).containsEntry("002", Money.of(15));
+        assertThat(testProduct.balances.get(A)).containsEntry("002", Money.of(15));
         assertThat(owner.fetchValue("select status from approval_request where id = ?", request)).isEqualTo("PENDING");
 
         owner.execute("update business_date set eod_running = false where tenant_id = ?", A);
@@ -158,7 +158,7 @@ class PostingsHeldIntegrationTests extends EodTest {
             return journal;
         })));
         awaitLatch(posted);
-        wadiah.add(A, "002", Money.of(10));
+        testProduct.add(A, "002", Money.of(10));
         long request = asked(A, FRIDAY, MONDAY);
         var approval = pool.submit(() -> approve(hq2(A), request).andExpect(status().isOk()));
 
@@ -169,7 +169,7 @@ class PostingsHeldIntegrationTests extends EodTest {
         posting.get(10, TimeUnit.SECONDS);
         approval.get(10, TimeUnit.SECONDS);
         assertClosed(awaitEnd(latestRun(A).get("id", Long.class)), A, FRIDAY, MONDAY);
-        assertThat(snapshot(A, FRIDAY)).containsKey("210.01 002");
+        assertThat(snapshot(A, FRIDAY)).containsKey("230.01 002");
     }
 
     @Test

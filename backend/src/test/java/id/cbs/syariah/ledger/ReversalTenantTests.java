@@ -58,7 +58,7 @@ class ReversalTenantTests extends ReversalTest {
 
         assertThatThrownBy(() -> callAs(hq(B), () -> tx.execute(s -> dsl.execute("insert into journal (number, business_date, posted_at,"
                 + " transaction_type, product, template_version, idempotency_key, reference, posted_by, line_count, reverses)"
-                + " values (2, date '2020-01-03', now(), 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', 1, 'REVERSAL:1', 'TAB-k1', 'x', 2, 1)"))))
+                + " values (2, date '2020-01-03', now(), 'TABUNGAN_CASH_DEPOSIT', 'PRODUK_UJI', 1, 'REVERSAL:1', 'TAB-k1', 'x', 2, 1)"))))
                 .hasStackTraceContaining("journal 1 does not exist");
     }
 

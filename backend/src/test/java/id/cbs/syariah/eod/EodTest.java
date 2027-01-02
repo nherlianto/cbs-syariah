@@ -59,7 +59,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * What the EOD tests share (issue #21): two tenants with the synthetic ledger (synthetic, not for
- * production), and a stand-in for the tabungan wadiah module, which no product provides yet.
+ * production), and a stand-in for a module that keeps a subledger.
  */
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
@@ -74,8 +74,8 @@ abstract class EodTest {
     static final LocalDate TUESDAY = LocalDate.of(2020, 1, 7);
     static final StaffTokens TOKENS = new StaffTokens();
 
-    /** Tabungan wadiah as its own module would keep it: what each tenant's accounts hold, by home branch. */
-    static class Wadiah implements SubledgerTotals, SubledgerReversal {
+    /** A product as its own module would keep it: what each tenant's accounts hold, by home branch. */
+    static class TestProduct implements SubledgerTotals, SubledgerReversal {
 
         record Movement(String branch, Money amount) {}
 
@@ -85,13 +85,13 @@ abstract class EodTest {
         final Map<String, Runnable> whenAsked = new ConcurrentHashMap<>();
         private final CurrentTenant currentTenant;
 
-        Wadiah(CurrentTenant currentTenant) {
+        TestProduct(CurrentTenant currentTenant) {
             this.currentTenant = currentTenant;
         }
 
         @Override
         public String product() {
-            return "TABUNGAN_WADIAH";
+            return LedgerTestData.TEST_PRODUCT;
         }
 
         @Override
@@ -130,8 +130,8 @@ abstract class EodTest {
     @TestConfiguration
     static class Config {
         @Bean
-        Wadiah wadiah(CurrentTenant currentTenant) {
-            return new Wadiah(currentTenant);
+        TestProduct testProduct(CurrentTenant currentTenant) {
+            return new TestProduct(currentTenant);
         }
 
         @Bean
@@ -156,7 +156,7 @@ abstract class EodTest {
     Ledger ledger;
 
     @Autowired
-    Wadiah wadiah;
+    TestProduct testProduct;
 
     @Autowired
     TransactionTemplate tx;
@@ -168,15 +168,17 @@ abstract class EodTest {
         cleanUp();
         LedgerTestData.tenant(A, FRIDAY);
         LedgerTestData.tenant(B, FRIDAY);
+        LedgerTestData.testProduct(A);
+        LedgerTestData.testProduct(B);
     }
 
     @AfterEach
     void cleanUp() {
-        wadiah.whenAsked.clear();
+        testProduct.whenAsked.clear();
         // No run may outlive its test: it would write into the next one's data.
         await().atMost(Duration.ofSeconds(20)).until(() -> locks() == 0);
-        wadiah.balances.clear();
-        wadiah.movements.clear();
+        testProduct.balances.clear();
+        testProduct.movements.clear();
         owner.execute("truncate audit_record");
         owner.execute("delete from approval_request where tenant_id in (?, ?)", A, B);
         LedgerTestData.reset(A, B);
@@ -265,16 +267,16 @@ abstract class EodTest {
         return (Boolean) owner.fetchValue("select eod_running from business_date where tenant_id = ?", tenant);
     }
 
-    /** A cash deposit as the tabungan module would make it: account balance and journal, or neither. */
+    /** A cash deposit as the product's module would make it: account balance and journal, or neither. */
     long deposit(String tenant, String key, String branch, String rupiah) {
         long number = callAs(teller(tenant), () -> tx.execute(s -> ledger.post(posting(key, branch, rupiah)))).number();
-        wadiah.add(tenant, branch, Money.of(rupiah));
-        wadiah.movements.put(tenant + number, new Wadiah.Movement(branch, Money.of(rupiah)));
+        testProduct.add(tenant, branch, Money.of(rupiah));
+        testProduct.movements.put(tenant + number, new TestProduct.Movement(branch, Money.of(rupiah)));
         return number;
     }
 
     static Posting posting(String key, String branch, String rupiah) {
-        return new Posting(TransactionType.TABUNGAN_CASH_DEPOSIT, "TABUNGAN_WADIAH", key, "TAB-" + key,
+        return new Posting(TransactionType.TABUNGAN_CASH_DEPOSIT, LedgerTestData.TEST_PRODUCT, key, "TAB-" + key,
                 List.of(new PostingAmount("CASH", "002", Money.of(rupiah)),
                         new PostingAmount("CUSTOMER_ACCOUNT", branch, Money.of(rupiah))));
     }

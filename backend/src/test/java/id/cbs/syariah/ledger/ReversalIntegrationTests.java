@@ -57,7 +57,7 @@ class ReversalIntegrationTests extends ReversalTest {
             owner.execute("alter table audit_record drop constraint uji_reversal_refused");
         }
 
-        assertThat(wadiahKeeper.asked).hasSize(1);
+        assertThat(productKeeper.asked).hasSize(1);
         assertThat(journals(A)).isOne();
         assertThat(notes(A)).isZero();
         assertThat(statusOf(request)).isEqualTo("PENDING");
@@ -76,7 +76,7 @@ class ReversalIntegrationTests extends ReversalTest {
         assertThat(lines(A, reversal)).extracting(r -> r.get("line_number"), r -> r.get("role"), r -> r.get("gl_account_code"),
                 r -> r.get("branch_code"), r -> r.get("side"), r -> r.get("amount"), r -> r.get("added_by_ledger")).containsExactly(
                         tuple(1, "CASH", "101.02", "002", "CREDIT", amount, false),
-                        tuple(2, "CUSTOMER_ACCOUNT", "210.01", "001", "DEBIT", amount, false),
+                        tuple(2, "CUSTOMER_ACCOUNT", "230.01", "001", "DEBIT", amount, false),
                         tuple(3, "RAK", "190.01", "001", "CREDIT", amount, true),
                         tuple(4, "RAK", "190.01", "002", "DEBIT", amount, true));
     }
@@ -88,13 +88,13 @@ class ReversalIntegrationTests extends ReversalTest {
         owner.execute("update gl_account set purpose = null where tenant_id = ? and code = '190.01'", A);
         owner.execute("update gl_account set purpose = 'RAK' where tenant_id = ? and code = 'UJI'", A);
         owner.execute("insert into journal_template (tenant_id, transaction_type, product, version, effective_from)"
-                + " values (?, 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', 2, date '2020-01-01')", A);
+                + " values (?, 'TABUNGAN_CASH_DEPOSIT', 'PRODUK_UJI', 2, date '2020-01-01')", A);
         owner.execute("insert into journal_template_line (tenant_id, transaction_type, product, version, role, side, gl_account_code)"
-                + " values (?, 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', 2, 'CASH', 'DEBIT', 'UJI')", A);
+                + " values (?, 'TABUNGAN_CASH_DEPOSIT', 'PRODUK_UJI', 2, 'CASH', 'DEBIT', 'UJI')", A);
 
         long reversal = reverse(A, number);
 
-        assertThat(lines(A, reversal).getValues("gl_account_code", String.class)).containsExactly("101.02", "210.01", "190.01", "190.01");
+        assertThat(lines(A, reversal).getValues("gl_account_code", String.class)).containsExactly("101.02", "230.01", "190.01", "190.01");
         assertThat(journal(A, reversal).get("template_version")).isEqualTo(1);
     }
 
@@ -107,7 +107,7 @@ class ReversalIntegrationTests extends ReversalTest {
         businessDate(A, DAY_2);
         approve(hq(A), request).andExpect(status().isOk());
 
-        assertThat(wadiahKeeper.asked).containsExactly(new ReversedJournal(number, "TAB-k1", DAY_2));
+        assertThat(productKeeper.asked).containsExactly(new ReversedJournal(number, "TAB-k1", DAY_2));
         assertThat(tellerKeeper.asked).containsExactly(new ReversedJournal(number, "TAB-k1", DAY_2));
         assertThat(notes(A)).isEqualTo(2);
     }
@@ -116,7 +116,7 @@ class ReversalIntegrationTests extends ReversalTest {
     void oneRefusalUndoesEverything() throws Exception {
         long request = asked(accounting(A), deposit(A, "k1"));
         // Asked last, so that the other one has made its change by then.
-        wadiahKeeper.also = j -> {
+        productKeeper.also = j -> {
             throw new ReversalRefusedException("SALDO_KURANG", "The balance is too low");
         };
 
@@ -126,7 +126,7 @@ class ReversalIntegrationTests extends ReversalTest {
         assertThat(notes(A)).isZero();
         assertThat(journals(A)).isOne();
 
-        wadiahKeeper.also = j -> {};
+        productKeeper.also = j -> {};
         approve(hq(A), request).andExpect(status().isOk());
         assertThat(journals(A)).isEqualTo(2);
     }
@@ -233,7 +233,7 @@ class ReversalIntegrationTests extends ReversalTest {
     @Test
     void aDateThatMovesWhileTheReversalWaitsHoldsIt() throws Exception {
         long request = asked(accounting(A), deposit(A, "k1"));
-        wadiahKeeper.also = j -> businessDate(A, DAY_2);
+        productKeeper.also = j -> businessDate(A, DAY_2);
 
         approve(hq(A), request).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POSTINGS_HELD"));
 

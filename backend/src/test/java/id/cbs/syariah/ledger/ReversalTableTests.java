@@ -85,7 +85,7 @@ class ReversalTableTests extends ReversalTest {
     void aReversalKeepsWhatTheOriginalWasFor() {
         deposit(A, "k1");
         owner.execute("insert into journal_template (tenant_id, transaction_type, product, version, effective_from)"
-                + " values (?, 'TABUNGAN_CASH_DEPOSIT', 'TABUNGAN_WADIAH', 2, date '2021-01-01')", A);
+                + " values (?, 'TABUNGAN_CASH_DEPOSIT', 'PRODUK_UJI', 2, date '2021-01-01')", A);
 
         for (var changed : List.of(
                 head(2, "REVERSAL:1", "1").replace("product, template_version, 'R", "product, 2, 'R"),

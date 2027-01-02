@@ -20,6 +20,11 @@ public final class LedgerTestData {
     public static final String SYNTHETIC_SEED = "db/dev/R__dev_seed_ledger.sql";
     static final String TENANTS_PLACEHOLDER = "${synthetic_ledger_tenants}";
 
+    /** A product that no module provides, for tests that stand in for one. */
+    public static final String TEST_PRODUCT = "PRODUK_UJI";
+    /** The control account of {@link #TEST_PRODUCT}. */
+    public static final String TEST_PRODUCT_ACCOUNT = "230.01";
+
     private LedgerTestData() {}
 
     /** Removes every journal, balance snapshot and EOD run of every tenant, and the given tenants' counters, templates, control accounts, accounts, branches and dates. */
@@ -44,6 +49,20 @@ public final class LedgerTestData {
         owner.execute("insert into branch (tenant_id, code, name) values (?, '001', 'Kantor Pusat'), (?, '002', 'Cabang Satu'),"
                 + " (?, '003', 'Cabang Dua')", tenant, tenant, tenant);
         loadSyntheticLedger(tenant);
+    }
+
+    /** Gives the tenant {@link #TEST_PRODUCT}, with the same template for a cash deposit as tabungan. */
+    public static void testProduct(String tenant) {
+        var owner = TestDatabase.SHARED.owner();
+        owner.execute("insert into gl_account (tenant_id, code, name) values (?, ?, 'Produk Uji')", tenant, TEST_PRODUCT_ACCOUNT);
+        owner.execute("insert into control_account (tenant_id, product, gl_account_code) values (?, ?, ?)", tenant, TEST_PRODUCT,
+                TEST_PRODUCT_ACCOUNT);
+        owner.execute("insert into journal_template (tenant_id, transaction_type, product, version, effective_from)"
+                + " values (?, 'TABUNGAN_CASH_DEPOSIT', ?, 1, date '2000-01-01')", tenant, TEST_PRODUCT);
+        owner.execute("insert into journal_template_line (tenant_id, transaction_type, product, version, role, side, gl_account_code)"
+                + " values (?, 'TABUNGAN_CASH_DEPOSIT', ?, 1, 'CASH', 'DEBIT', '101.02'),"
+                + " (?, 'TABUNGAN_CASH_DEPOSIT', ?, 1, 'CUSTOMER_ACCOUNT', 'CREDIT', ?)",
+                tenant, TEST_PRODUCT, tenant, TEST_PRODUCT, TEST_PRODUCT_ACCOUNT);
     }
 
     /** Runs the synthetic seed for these tenants, exactly as the dev profile's Flyway runs it for the dev tenants. */
