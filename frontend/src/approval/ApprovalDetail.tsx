@@ -162,7 +162,7 @@ export function ApprovalDetail({
         onCancel={() => !sending && setAsking(null)}
       >
         {asking === 'approve' &&
-          (kind?.consequence?.(approval.after) ?? `${kind?.label} atas nama ${subjectOf(approval)} langsung berlaku.`)}
+          (kind?.consequence?.(approval) ?? `${kind?.label} atas nama ${subjectOf(approval)} langsung berlaku.`)}
         {asking === 'withdraw' && 'Permintaan yang ditarik tidak dapat diputuskan lagi.'}
         {asking === 'reject' && (
           <>
@@ -258,7 +258,9 @@ function Warnings({ approval }: { approval: Approval }) {
 
 /** Every value asked for, next to the present one when it is a change. */
 function Asked({ approval }: { approval: Approval }) {
-  const describe = kindOf(approval)?.describe ?? describeUnknown
+  const kind = kindOf(approval)
+  if (kind?.describeWhole) return <ValueSections sections={kind.describeWhole(approval)} />
+  const describe = kind?.describe ?? describeUnknown
   const after = describe(approval.after)
   if (!approval.before) return <ValueSections sections={after} />
 

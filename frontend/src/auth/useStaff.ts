@@ -35,4 +35,4 @@ export const mayMakeCustomers = (staff: Staff) => hasAny(staff, ['TELLER', 'BACK
 export const mayReadCustomers = (staff: Staff) => hasAny(staff, ['TELLER', 'BACKOFFICE', 'SUPERVISOR', 'HQ'])
 export const isHq = (staff: Staff) => hasAny(staff, ['HQ'])
 /** Some kind of Approval Request exists that this role checks. */
-export const checksRequests = (staff: Staff) => hasAny(staff, ['SUPERVISOR', 'HQ'])
+export const checksRequests = (staff: Staff) => hasAny(staff, ['SUPERVISOR', 'HQ', 'ACCOUNTING'])
