@@ -13,8 +13,8 @@ public interface ApprovalHandler {
 
     /**
      * Whether this staff member may check, and so also see, every request of this kind in their own
-     * tenant. It is not told which request, because listings filter by kind in the database. A kind
-     * whose checkers are limited to a branch needs this interface extended first.
+     * tenant. It is not told which request, because listings filter by kind in the database. Judge only
+     * the role: a request made with a {@code branchCode} is already hidden from other branches' staff.
      */
     boolean mayCheck(StaffUser staff);
 

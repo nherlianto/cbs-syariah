@@ -435,7 +435,7 @@ class ApprovalIntegrationTests {
 
         assertThat(branchName()).isEqualTo("Baru");
         assertThat(statusOf(id)).isEqualTo("APPROVED");
-        assertThat(handler.received).isEqualTo(new ApprovalRequest(id, "UJI_UBAH", "UJI", "1", "ujia.hq1",
+        assertThat(handler.received).isEqualTo(new ApprovalRequest(id, "UJI_UBAH", "UJI", "1", null, "ujia.hq1",
                 Map.of("nama", "Lama"), Map.of("nama", "Baru")));
     }
 
@@ -777,6 +777,80 @@ class ApprovalIntegrationTests {
 
         assertThat(owner.fetchSingle("select action, username, subject_id, after->>'status', (after->>'size')::int from audit_record")
                 .intoList()).containsExactly("APPROVAL_REQUEST_LISTED", "ujia.hq2", null, "PENDING", 20);
+    }
+
+    @Test
+    void aListingIsAuditedWithTheRequestsItShowed() throws Exception {
+        long first = make(rename("1"), MAKER);
+        long second = make(rename("2"), MAKER);
+        list(CHECKER, "size", "1").andExpect(status().isOk());
+        list(CHECKER).andExpect(status().isOk());
+
+        assertThat(owner.fetch("select after->>'ids' from audit_record where action = 'APPROVAL_REQUEST_LISTED' order by id")
+                .getValues(0, String.class)).containsExactly("[" + second + "]", "[" + second + ", " + first + "]");
+    }
+
+    // Issue #35, R17: requests limited to a branch
+
+    /** Checked by ACCOUNTING, and limited to branch 001. */
+    static NewApprovalRequest inBranch001(String subjectId) {
+        return new NewApprovalRequest("UJI_AKUNTANSI", "UJI", subjectId, null, "001", null, Map.of("nilai", "x"));
+    }
+
+    static final StaffUser MAKER_001 = staff("ujia", "ujia.teller1", "001", StaffRole.TELLER);
+    static final StaffUser ACCOUNTANT_002 = staff("ujia", "ujia.akun2", "002", StaffRole.ACCOUNTING);
+
+    @ParameterizedTest
+    @ValueSource(strings = {"approve", "reject", "withdraw"})
+    void aRequestLimitedToABranchDoesNotExistForOtherBranches(String action) throws Exception {
+        long id = make(inBranch001("1"), MAKER_001);
+        // Its own maker, once moved, and someone who may check the kind, but in another branch.
+        for (var outsider : List.of(staff("ujia", "ujia.teller1", "002", StaffRole.TELLER), ACCOUNTANT_002)) {
+            list(outsider).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+            act(outsider, id, action).andExpect(status().isNotFound());
+        }
+
+        assertThat(statusOf(id)).isEqualTo("PENDING");
+    }
+
+    @Test
+    void aRequestLimitedToABranchWorksAsUsualInsideIt() throws Exception {
+        long approved = make(inBranch001("1"), MAKER_001);
+        long withdrawn = make(inBranch001("2"), MAKER_001);
+
+        list(MAKER_001).andExpect(jsonPath("$.totalElements").value(2));
+        list(ACCOUNTANT).andExpect(jsonPath("$.totalElements").value(2));
+        act(ACCOUNTANT, approved, "approve").andExpect(status().isOk());
+        act(MAKER_001, withdrawn, "withdraw").andExpect(status().isOk());
+    }
+
+    @Test
+    void hqOfAnotherBranchMayCheckARequestLimitedToABranch() throws Exception {
+        long id = make(new NewApprovalRequest("UJI_UBAH", "UJI", "1", null, "001", null, Map.of("nama", "Baru")), MAKER_001);
+
+        list(MAKER).andExpect(jsonPath("$.totalElements").value(1));
+        act(MAKER, id, "approve").andExpect(status().isOk());
+
+        assertThat(handler.received.branchCode()).isEqualTo("001");
+    }
+
+    @Test
+    void listingFromAnotherBranchDoesNotExpireARequestItCannotSee() throws Exception {
+        long id = make(inBranch001("1"), MAKER_001);
+        businessDate(LAST_DAY.plusDays(1));
+
+        list(ACCOUNTANT_002).andExpect(status().isOk());
+        assertThat(statusOf(id)).isEqualTo("PENDING");
+
+        list(ACCOUNTANT).andExpect(status().isOk());
+        assertThat(statusOf(id)).isEqualTo("EXPIRED");
+    }
+
+    @Test
+    void aHiddenRequestStillBlocksASecondOneForItsSubject() {
+        make(inBranch001("1"), MAKER_001);
+
+        assertThatThrownBy(() -> make(inBranch001("1"), ACCOUNTANT_002)).isInstanceOf(PendingApprovalExistsException.class);
     }
 
     // R19: isolation

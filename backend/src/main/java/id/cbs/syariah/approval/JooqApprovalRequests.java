@@ -1,8 +1,10 @@
 package id.cbs.syariah.approval;
 
 import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.table;
 
+import id.cbs.syariah.security.StaffRole;
 import id.cbs.syariah.security.StaffUser;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -32,6 +34,7 @@ class JooqApprovalRequests {
     private static final Field<String> SUBJECT_TYPE = field("subject_type", String.class);
     private static final Field<String> SUBJECT_ID = field("subject_id", String.class);
     private static final Field<String> ABOUT_USERNAME = field("about_username", String.class);
+    private static final Field<String> BRANCH_CODE = field("branch_code", String.class);
     private static final Field<String> MAKER = field("maker", String.class);
     private static final Field<String> MAKER_BRANCH_CODE = field("maker_branch_code", String.class);
     private static final Field<JSONB> BEFORE = field("before", SQLDataType.JSONB);
@@ -46,8 +49,8 @@ class JooqApprovalRequests {
     private static final Field<String> LAST_ERROR = field("last_error", String.class);
     private static final Field<OffsetDateTime> LAST_ERROR_AT = field("last_error_at", OffsetDateTime.class);
 
-    private static final List<Field<?>> COLUMNS = List.of(ID, KIND, SUBJECT_TYPE, SUBJECT_ID, ABOUT_USERNAME, MAKER, BEFORE,
-            AFTER, MADE_AT, BUSINESS_DATE, LAST_DECISION_DATE, STATUS, DECIDED_BY, DECIDED_AT, REASON, LAST_ERROR, LAST_ERROR_AT);
+    private static final List<Field<?>> COLUMNS = List.of(ID, KIND, SUBJECT_TYPE, SUBJECT_ID, ABOUT_USERNAME, BRANCH_CODE, MAKER,
+            BEFORE, AFTER, MADE_AT, BUSINESS_DATE, LAST_DECISION_DATE, STATUS, DECIDED_BY, DECIDED_AT, REASON, LAST_ERROR, LAST_ERROR_AT);
 
     private static final Field<Integer> EXPIRY_BUSINESS_DAYS = field("expiry_business_days", Integer.class);
 
@@ -65,13 +68,17 @@ class JooqApprovalRequests {
         return dsl.select(EXPIRY_BUSINESS_DAYS).from(table("approval_setting")).fetchOptional(EXPIRY_BUSINESS_DAYS);
     }
 
-    /** Inserts a Pending request and returns its id. */
-    long insert(NewApprovalRequest request, StaffUser maker, Instant at, LocalDate businessDate, LocalDate lastDecisionDate) {
+    /**
+     * Inserts a Pending request and returns its id, or nothing when the subject already has one. A violated
+     * unique key would make PostgreSQL write the subject to its own log, and that may be a customer's NIK.
+     */
+    Optional<Long> insert(NewApprovalRequest request, StaffUser maker, Instant at, LocalDate businessDate, LocalDate lastDecisionDate) {
         return dsl.insertInto(APPROVAL_REQUEST)
                 .set(KIND, request.kind())
                 .set(SUBJECT_TYPE, request.subjectType())
                 .set(SUBJECT_ID, request.subjectId())
                 .set(ABOUT_USERNAME, request.aboutUsername())
+                .set(BRANCH_CODE, request.branchCode())
                 .set(MAKER, maker.username())
                 .set(MAKER_BRANCH_CODE, maker.branchCode())
                 .set(BEFORE, json(request.before()))
@@ -80,14 +87,14 @@ class JooqApprovalRequests {
                 .set(BUSINESS_DATE, businessDate)
                 .set(LAST_DECISION_DATE, lastDecisionDate)
                 .set(STATUS, ApprovalStatus.PENDING.name())
+                .onConflictDoNothing()
                 .returningResult(ID)
-                .fetchSingle()
-                .value1();
+                .fetchOptional(ID);
     }
 
-    /** The request, locked until the transaction ends. */
-    Optional<StoredRequest> lock(long id) {
-        return dsl.select(COLUMNS).from(APPROVAL_REQUEST).where(ID.eq(id)).forUpdate()
+    /** The request, locked until the transaction ends; empty when its branch is closed to the staff member. */
+    Optional<StoredRequest> lock(long id, StaffUser staff) {
+        return dsl.select(COLUMNS).from(APPROVAL_REQUEST).where(ID.eq(id)).and(inBranchOpenTo(staff)).forUpdate()
                 .fetchOptional(JooqApprovalRequests::toStoredRequest);
     }
 
@@ -100,17 +107,18 @@ class JooqApprovalRequests {
     }
 
     /** Overdue Pending requests the staff member can see, locked, leaving out any that another transaction holds. */
-    List<StoredRequest> lockOverdueVisibleTo(String username, List<String> checkableKinds, LocalDate businessDate) {
+    List<StoredRequest> lockOverdueVisibleTo(StaffUser staff, List<String> checkableKinds, LocalDate businessDate) {
         return dsl.select(COLUMNS).from(APPROVAL_REQUEST)
-                .where(visibleTo(username, checkableKinds))
+                .where(visibleTo(staff, checkableKinds))
                 .and(STATUS.eq(ApprovalStatus.PENDING.name())).and(LAST_DECISION_DATE.lt(businessDate))
                 .orderBy(ID)
                 .forUpdate().skipLocked()
                 .fetch(JooqApprovalRequests::toStoredRequest);
     }
 
-    ApprovalPage findPageVisibleTo(String username, List<String> checkableKinds, Optional<ApprovalStatus> status, int page, int size) {
-        var condition = visibleTo(username, checkableKinds);
+    ApprovalPage findPageVisibleTo(StaffUser staff, List<String> checkableKinds, Optional<ApprovalStatus> status, int page,
+            int size) {
+        var condition = visibleTo(staff, checkableKinds);
         if (status.isPresent()) {
             condition = condition.and(STATUS.eq(status.get().name()));
         }
@@ -124,9 +132,21 @@ class JooqApprovalRequests {
         return new ApprovalPage(content, page, size, total);
     }
 
-    /** What a staff member may see: what they made, and the kinds they may check except requests about themselves. */
-    private static Condition visibleTo(String username, List<String> checkableKinds) {
-        return MAKER.eq(username).or(KIND.in(checkableKinds).and(ABOUT_USERNAME.isDistinctFrom(username)));
+    /**
+     * What a staff member may see: what they made, and the kinds they may check except requests about
+     * themselves; and of those, none that is limited to a branch closed to them.
+     */
+    private static Condition visibleTo(StaffUser staff, List<String> checkableKinds) {
+        return inBranchOpenTo(staff).and(MAKER.eq(staff.username())
+                .or(KIND.in(checkableKinds).and(ABOUT_USERNAME.isDistinctFrom(staff.username()))));
+    }
+
+    /**
+     * The branch rule of {@link StaffUser#canAccessBranch}, for every kind, the maker included. Listing,
+     * expiring and deciding all go through it, so no handler can forget it.
+     */
+    private static Condition inBranchOpenTo(StaffUser staff) {
+        return staff.hasRole(StaffRole.HQ) ? noCondition() : BRANCH_CODE.isNull().or(BRANCH_CODE.eq(staff.branchCode()));
     }
 
     /** Gives a Pending request, whose row is locked, its final status, and returns it. */
@@ -147,9 +167,9 @@ class JooqApprovalRequests {
 
     private static StoredRequest toStoredRequest(Record r) {
         return new StoredRequest(r.get(ID), r.get(KIND), r.get(SUBJECT_TYPE), r.get(SUBJECT_ID), r.get(ABOUT_USERNAME),
-                r.get(MAKER), values(r.get(BEFORE)), values(r.get(AFTER)), instant(r.get(MADE_AT)), r.get(BUSINESS_DATE),
-                r.get(LAST_DECISION_DATE), ApprovalStatus.valueOf(r.get(STATUS)), r.get(DECIDED_BY), instant(r.get(DECIDED_AT)),
-                r.get(REASON), r.get(LAST_ERROR), instant(r.get(LAST_ERROR_AT)));
+                r.get(BRANCH_CODE), r.get(MAKER), values(r.get(BEFORE)), values(r.get(AFTER)), instant(r.get(MADE_AT)),
+                r.get(BUSINESS_DATE), r.get(LAST_DECISION_DATE), ApprovalStatus.valueOf(r.get(STATUS)), r.get(DECIDED_BY),
+                instant(r.get(DECIDED_AT)), r.get(REASON), r.get(LAST_ERROR), instant(r.get(LAST_ERROR_AT)));
     }
 
     private static JSONB json(Map<String, Object> values) {

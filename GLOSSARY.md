@@ -204,12 +204,24 @@ _Avoid_: closing, night batch
 The single record of a customer, individual or entity, to which all their accounts belong.
 _Avoid_: client, user, account holder
 
+**Home Branch**:
+The branch a CIF belongs to, fixed when it is registered; only its staff and HQ see the customer's data.
+_Avoid_: owner branch, opening branch
+
 **NIK** (Nomor Induk Kependudukan):
 The national identity number; unique per individual CIF.
 
 **DTTOT** (Daftar Terduga Teroris dan Organisasi Teroris):
 The official list of designated terrorists and terrorist organisations that every CIF is screened against.
 _Avoid_: blacklist, sanctions list
+
+**Risk Level**:
+How likely a customer is to expose the bank to money laundering or terrorism financing: low, medium or high. Every level a customer has had is kept, and HQ approves each customer at high.
+_Avoid_: risk score, rating, kolektibilitas (that grades a financing)
+
+**PEP** (Politically Exposed Person):
+A person with a prominent public function, as POJK 8/2023 defines it. A PEP, their family members and close associates are always high risk.
+_Avoid_: VIP, public figure
 
 ### Operations
 

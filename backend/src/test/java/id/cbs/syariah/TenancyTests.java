@@ -35,9 +35,10 @@ class TenancyTests {
 
     static final List<String> TENANT_TABLES = List.of("business_date", "branch", "staff_member", "audit_record",
             "gl_account", "journal_template", "journal_template_line", "journal_counter", "journal", "journal_line",
-            "approval_request", "approval_setting");
+            "approval_request", "approval_setting",
+            "customer", "customer_risk_level", "customer_counter");
     /** How many rows of each table the setup seeds for tenant A, in the order of {@link #TENANT_TABLES}. */
-    static final List<Integer> SEEDED_ROWS = List.of(1, 1, 1, 1, 2, 1, 2, 1, 1, 2, 1, 1);
+    static final List<Integer> SEEDED_ROWS = List.of(1, 1, 1, 1, 2, 1, 2, 1, 1, 2, 1, 1, 1, 1, 1);
     static final List<Integer> NO_ROWS = TENANT_TABLES.stream().map(t -> 0).toList();
     /** Append-only tables, which even their owner can only clear whole. */
     static final List<String> APPEND_ONLY_TABLES = List.of("audit_record", "journal_line", "journal");
@@ -78,6 +79,16 @@ class TenancyTests {
                 + " made_at, business_date, last_decision_date, status) values ('ujia', 'UJI_UBAH', 'UJI', '1', 'ujia.teller1', '001',"
                 + " '{}', now(), date '2020-01-02', date '2020-01-09', 'PENDING')");
         owner.execute("insert into approval_setting (tenant_id, expiry_business_days) values ('ujia', 5)");
+        owner.execute("insert into customer (tenant_id, cif_number, home_branch_code, nik, full_name, birth_date, birth_place, gender,"
+                + " marital_status, nationality, mother_maiden_name, address_street, address_kelurahan, address_kecamatan, address_city,"
+                + " address_province, address_postal_code, mobile_number, occupation, source_of_funds, yearly_income, purpose,"
+                + " acts_for_self, pep_status, created_at, updated_at) values ('ujia', '0000000001', '001', '0001010101800001',"
+                + " 'Nasabah Uji', date '1980-01-01', 'Kota Uji', 'MALE', 'SINGLE', 'ID', 'Ibu Uji', 'Jalan Uji 1', 'Uji', 'Uji', 'Uji',"
+                + " 'Uji', '00000', '080000000000', 'Uji', 'SALARY', 0, 'SAVING', true, 'NONE', now(), now())");
+        owner.execute("insert into customer_risk_level (tenant_id, cif_number, sequence, level, reason, pep_status, business_date, maker,"
+                + " checker, approval_request_id, recorded_at) values ('ujia', '0000000001', 1, 'LOW', 'Uji', 'NONE', date '2020-01-02',"
+                + " 'ujia.teller1', 'ujia.spv1', 1, now())");
+        owner.execute("insert into customer_counter (tenant_id, last_number) values ('ujia', 1)");
         // A journal and its lines commit together, or the database rejects the journal.
         owner.transaction(t -> {
             t.dsl().execute("insert into journal (tenant_id, number, business_date, posted_at, transaction_type, product,"

@@ -34,4 +34,10 @@ record ApprovalView(
                 r.status(), r.madeAt(), r.businessDate(), r.lastDecisionDate(), r.decidedBy(), r.decidedAt(), r.reason(),
                 r.lastError(), r.lastErrorAt());
     }
+
+    /** Leaves out the values and the subject, which may be customer data. */
+    @Override
+    public String toString() {
+        return "ApprovalView[id=" + id + ", kind=" + kind + "]";
+    }
 }

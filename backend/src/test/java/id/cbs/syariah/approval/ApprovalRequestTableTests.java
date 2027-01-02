@@ -86,7 +86,7 @@ class ApprovalRequestTableTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"kind = 'LAIN'", "subject_type = 'LAIN'", "subject_id = '2'", "about_username = null",
+    @ValueSource(strings = {"kind = 'LAIN'", "subject_type = 'LAIN'", "subject_id = '2'", "about_username = null", "branch_code = '001'",
             "maker = 'ujia.lain'", "maker_branch_code = '002'", "before = '{}'", "after = '{}'", "made_at = now() + interval '1 day'",
             "business_date = date '2020-01-01'", "last_decision_date = date '2030-01-01'"})
     void whatWasAskedCannotBeChangedByTheApplicationOrTheOwner(String change) {

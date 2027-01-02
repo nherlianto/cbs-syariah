@@ -22,4 +22,10 @@ record AuditRecord(
         String subjectId,
         @JsonRawValue String before,
         @JsonRawValue String after,
-        Long approvalRequestId) {}
+        Long approvalRequestId) {
+    /** Leaves out the values and the subject, which may be customer data. */
+    @Override
+    public String toString() {
+        return "AuditRecord[id=" + id + ", action=" + action + "]";
+    }
+}
