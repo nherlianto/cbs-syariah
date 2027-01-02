@@ -88,7 +88,7 @@ record CustomerData(
      * The amount as {@link Money} keeps it, so that equal amounts are equal. One that Money refuses, or
      * that is too long to be worth expanding, is left as it is for validation to report.
      */
-    private static BigDecimal rupiah(BigDecimal amount) {
+    static BigDecimal rupiah(BigDecimal amount) {
         if (amount == null || amount.precision() > 40 || Math.abs((long) amount.scale()) > 40
                 || amount.stripTrailingZeros().scale() > Money.SCALE) {
             return amount;

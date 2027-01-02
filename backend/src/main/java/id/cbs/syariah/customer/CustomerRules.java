@@ -16,9 +16,9 @@ final class CustomerRules {
     /** The broken rules, as field to message; empty when there are none. The data has passed its field constraints. */
     static Map<String, String> violations(CustomerData data, LocalDate businessDate) {
         var errors = new LinkedHashMap<String, String>();
-        if (data.birthDate().isBefore(EARLIEST_BIRTH_DATE) || data.birthDate().isAfter(businessDate)) {
+        if (!isPossibleBirthDate(data.birthDate(), businessDate)) {
             errors.put("birthDate", "must be between " + EARLIEST_BIRTH_DATE + " and the business date");
-        } else if (data.birthDate().plusYears(MINIMUM_AGE).isAfter(businessDate)) {
+        } else if (isTooYoung(data.birthDate(), businessDate)) {
             errors.put("birthDate", "the customer must be " + MINIMUM_AGE + " or older");
         }
         if (!INDONESIA.equals(data.nationality())) {
@@ -35,7 +35,15 @@ final class CustomerRules {
         return errors;
     }
 
-    private static void describedExactlyWhenOther(Map<String, String> errors, String field, boolean other, String description) {
+    static boolean isPossibleBirthDate(LocalDate birthDate, LocalDate businessDate) {
+        return !birthDate.isBefore(EARLIEST_BIRTH_DATE) && !birthDate.isAfter(businessDate);
+    }
+
+    static boolean isTooYoung(LocalDate birthDate, LocalDate businessDate) {
+        return birthDate.plusYears(MINIMUM_AGE).isAfter(businessDate);
+    }
+
+    static void describedExactlyWhenOther(Map<String, String> errors, String field, boolean other, String description) {
         if (other && description == null) {
             errors.put(field, "is required with OTHER");
         } else if (!other && description != null) {
